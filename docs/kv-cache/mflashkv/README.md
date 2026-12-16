@@ -76,27 +76,9 @@ MFlashKV 主要从三个方面解决这个矛盾：
 
 可以从六个逻辑层次理解 MFlashKV：
 
-```text
-┌──────────────────────────────────────────────────────┐
-│ L5 模型与推理执行层                                   │
-│ Sparse Attention / Prefill / Decode / 模型 Indexer   │
-├──────────────────────────────────────────────────────┤
-│ L4 KV 选择与缓存规划层                                │
-│ Lookahead Indexer / Top-K / Cache Planner            │
-├──────────────────────────────────────────────────────┤
-│ L3 GPU Cache 管理层                                   │
-│ 全局 HBM Cache Pool / Hit-Miss / Slot / LRU          │
-├──────────────────────────────────────────────────────┤
-│ L2 I/O Engine                                         │
-│ IoLink / Batch Descriptor / Submit / Finish          │
-├──────────────────────────────────────────────────────┤
-│ L1 GPU-Driven Transport                               │
-│ CUDA / HIP / MUSA / Ascend AIV / RDMA / UDMA          │
-├──────────────────────────────────────────────────────┤
-│ L0 存储硬件层                                         │
-│ NVMe SSD / SSD Target / NVMe SQ-CQ                   │
-└──────────────────────────────────────────────────────┘
-```
+<p align="center"><img src="assets/mflashkv-architecture.svg" alt="MFlashKV 六层技术架构" width="100%"></p>
+
+> 图中按逻辑职责划分六层。实线表示论文完整系统中的主要协作关系；开源仓库已公开的能力主要集中在 I/O Engine、Transport 及 PureLRU 等底层组件，上层规划与推理运行时不应视为开箱即用实现。
 
 这是基于论文和公开代码整理的逻辑架构，不代表所有上层模块都已在开源仓库完整实现。
 
@@ -140,57 +122,9 @@ Cache Planner 负责把模型选择结果转化为实际的 HBM 缓存操作：
 
 ### 3.3 GPU-Driven I/O Engine：底层核心
 
-传统路径通常是：
+传统路径通常由 CPU Runtime / Driver 构造并提交 NVMe 请求，数据可能经过主机侧缓冲区再进入 GPU；MFlashKV 的目标是让 GPU 直接参与队列操作，缩短控制路径。
 
-```text
-GPU
-  |
-  | 请求 KV
-  v
-CPU Runtime / Driver
-  |
-  | 构造 NVMe 请求
-  v
-NVMe Driver
-  |
-  v
-SSD
-  |
-  | 数据返回
-  v
-CPU Buffer
-  |
-  v
-GPU HBM
-```
-
-MFlashKV 的目标路径是：
-
-```text
-Serving GPU
-    |
-    v
-GPU Kernel
-    |
-    | 构造 NVMe Command
-    v
-RDMA / UDMA
-    |
-    v
-RNIC / 设备互联
-    |
-    v
-SSD Target SQ / CQ
-    |
-    v
-NVMe SSD
-    |
-    v
-Staging Buffer
-    |
-    v
-GPU HBM Slot
-```
+<p align="center"><img src="assets/mflashkv-io-path.svg" alt="传统 I/O 与 GPU-Driven I/O 路径对比" width="100%"></p>
 
 核心差异是 GPU 直接参与队列和 I/O 操作，而不是每次 I/O 都由 CPU Runtime 逐条调度。
 
@@ -283,6 +217,10 @@ Submit 后 GPU 可以继续执行其他计算，SSD 在后台读取数据；Fini
 ---
 
 ## 五、KV Cache 完整生命周期
+
+<p align="center"><img src="assets/mflashkv-kv-lifecycle.svg" alt="MFlashKV KV Cache 生命周期" width="100%"></p>
+
+> 该图概括 Prefill 写入、Decode 选择、HBM 命中判断、SSD Miss 读取与 Attention 消费之间的逻辑关系。
 
 需要分别理解 Prefill 和 Decode。
 
