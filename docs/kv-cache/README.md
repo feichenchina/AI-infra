@@ -4,7 +4,7 @@
 
 ## 项目与技术分析
 
-- [MFlashKV：GPU-Driven SSD KV Cache 分析](mflashkv/README.md)
+- [MFlashKV：GPU-Driven SSD KV Cache 分析](mflashkv/README.md)（含彩色分层架构、I/O 路径与 KV 生命周期图）
 
 ## 后续文档建议
 
