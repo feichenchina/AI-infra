@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620">
+<defs><marker id="b" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#64748b"/></marker></defs>
+<rect width="1200" height="620" rx="24" fill="#f8fafc"/>
+<text x="600" y="48" text-anchor="middle" font-family="Arial,sans-serif" font-size="28" font-weight="700" fill="#0f172a">MiniMax-M4：模型与存储协同关系</text>
+<g font-family="Arial,sans-serif">
+<rect x="65" y="105" width="1070" height="125" rx="18" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="600" y="143" text-anchor="middle" font-size="24" font-weight="700" fill="#1e3a8a">MSA2：稀疏 Attention 模型架构</text>
+<text x="600" y="180" text-anchor="middle" font-size="18" fill="#1e40af">共享 KV / Index Branch / Block Top-K / Softmax Pool / 稀疏 Attention Kernel</text>
+<text x="600" y="207" text-anchor="middle" font-size="15" fill="#1e40af">回答：模型需要访问哪些 KV？</text>
+<rect x="65" y="275" width="500" height="125" rx="18" fill="#ede9fe" stroke="#8b5cf6" stroke-width="2"/>
+<text x="315" y="314" text-anchor="middle" font-size="24" font-weight="700" fill="#5b21b6">两层前瞻（模型机制）</text>
+<text x="315" y="350" text-anchor="middle" font-size="18" fill="#6d28d9">目标层 l 的 Index Branch 提前使用 l−2 状态</text>
+<text x="315" y="378" text-anchor="middle" font-size="15" fill="#6d28d9">回答：提前何时知道 KV 访问需求？</text>
+<rect x="635" y="275" width="500" height="125" rx="18" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="885" y="314" text-anchor="middle" font-size="24" font-weight="700" fill="#166534">MFlashKV（存储 / I/O 系统）</text>
+<text x="885" y="350" text-anchor="middle" font-size="18" fill="#166534">HBM Cache / PureLRU / GPU-driven SSD I/O</text>
+<text x="885" y="378" text-anchor="middle" font-size="15" fill="#166534">回答：如何把选中的 KV 及时取回来？</text>
+<path d="M600 230 V265 H315 V270" fill="none" stroke="#64748b" stroke-width="3" marker-end="url(#b)"/>
+<path d="M565 337 H625" stroke="#64748b" stroke-width="3" marker-end="url(#b)"/>
+<rect x="250" y="465" width="700" height="95" rx="18" fill="#e2e8f0" stroke="#64748b" stroke-width="2"/>
+<text x="600" y="505" text-anchor="middle" font-size="23" font-weight="700" fill="#0f172a">目标层 Attention 消费 KV</text>
+<text x="600" y="536" text-anchor="middle" font-size="17" fill="#334155">模型选择结果与存储读取结果在执行依赖处汇合</text>
+<path d="M315 400 V445 H500 V460" fill="none" stroke="#64748b" stroke-width="3" marker-end="url(#b)"/>
+<path d="M885 400 V445 H700 V460" fill="none" stroke="#64748b" stroke-width="3" marker-end="url(#b)"/>
+<text x="600" y="595" text-anchor="middle" font-size="15" fill="#64748b">三者协同但职责不同；两层前瞻属于模型侧，不是 MFlashKV I/O 库的独立预测模块</text>
+</g></svg>
