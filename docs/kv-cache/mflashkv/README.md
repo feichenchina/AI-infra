@@ -95,6 +95,17 @@ MFlashKV 是 MiniMax 提出的面向稀疏注意力推理的模型—存储协�
 
 应用需要自己选择每条请求使用哪个 Link，并负责 payload memory 的分配、注册和生命周期。
 
+当前官方仓库 README 列出的后端如下：
+
+| Initiator | 公开数据路径 | 关键依赖 / 边界 |
+|---|---|---|
+| NVIDIA CUDA | 本地 NVMe Queue，或通过 DOCA GPUNetIO 使用 RoCEv2 | 本地路径要求 GPU 可访问 SSD Doorbell；远端路径依赖 DOCA、RDMA NIC 与 GPUDirect RDMA 内存注册 |
+| AMD HIP | 通过 ROCm XIO 的 RoCEv2 RC Queue Pair 访问 SSD Host | 依赖 ROCm、rocm-xio 和 NIC Provider |
+| Moore Threads MUSA | GPU Kernel 直接驱动 mlx5 RoCEv2 RC Queue Pair | README 列出的验证平台为 MTT S5000（mp_31） |
+| Ascend 950 AIV | AIV 驱动 UDMA Queue，访问同机 CPU URMA Endpoint 导出的数据段 | 依赖 CANN、ACLSHMEM、HCCP、libRA / liburma 等 |
+
+这说明 MFlashKV 已公开多种异构设备侧 I/O 后端，但各后端的拓扑和通信栈并不相同。尤其 Ascend 公开路径是 AIV 到同机 CPU URMA Endpoint 的 UDMA 通路，不能简单等同于 NVIDIA DOCA GPUNetIO 的远端 RoCE 路径。
+
 ### 2.4 PureLRU 不等于完整 Cache Planner
 
 官方公开的 PureLRU 是独立 GPU 缓存管理组件，维护整数 Key 与物理 Slot 的映射，支持命中查询、Miss Slot 分配和 LRU 淘汰。
