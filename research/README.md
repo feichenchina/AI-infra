@@ -6,4 +6,4 @@
 
 ## 专题索引
 
-- [RSI 驱动的推理引擎与算子自动优化调研](infra-rsi-inference-optimization.md)：Recursive Self-Improvement 在 vLLM-Ascend、CANN 算子和推理性能优化中的框架选型、工程闭环与落地路线。
+- [RSI 驱动的推理引擎与算子自动优化调研](infra-rsi-inference-optimization.md)：面向工程师的 RSI 框架选型、vLLM-Ascend 优化路径、算子工具链、实验门禁与落地路线，包含技术栈架构图和优化闭环图。
