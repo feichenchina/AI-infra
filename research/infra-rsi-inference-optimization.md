@@ -1,25 +1,86 @@
-# RSI 驱动的推理引擎与算子自动优化
+# RSI 专项研究：面向 NVIDIA 与昇腾的推理系统递归自我改进
 
-> **文档类型：** 技术调研与工程落地方案  
+> **文档类型：** RSI 项目调研、技术对比与工程验证方案  
 > **分析日期：** 2026-12-22  
-> **研究范围：** LLM 推理服务、推理引擎、运行时和 Kernel / 算子优化；重点关注 Ascend / CANN / vLLM-Ascend，并以 NVIDIA 生态作为对照。  
+> **研究主线：** Recursive Self-Improvement（RSI）在 LLM 推理服务中的系统化应用  
+> **重点生态：** NVIDIA GPU 与华为昇腾 NPU  
 > **读者：** 推理引擎、AI Infra、算子、编译器和性能工程师。
 
-## 先看结论
+## 研究结论先行
 
-RSI（Recursive Self-Improvement，递归自我改进）在推理系统中的价值，不是让 Agent 不断修改代码，而是把**性能分析、提出假设、生成候选、自动验证、独立复测和经验沉淀**组织成可重复、可审计的工程闭环。
+RSI 专项研究的核心不是罗列推理框架、算子库或硬件产品，而是回答：**Agent 能否在真实推理服务中，基于性能证据持续提出优化、修改系统、自动验证，并在质量和 SLA 约束下形成可复用的改进？**
 
-建议采用分层组合，而不是寻找一个“全能 RSI 项目”：
+当前最值得优先深入研究的是 **[RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve)**。它不是只面向某一种芯片的实验框架，而是将多 Agent RSI 工作流与 Serving Runtime 结合，公开支持 SGLang、vLLM、vLLM-Ascend，并覆盖 NVIDIA GPU 与昇腾 NPU 场景。
 
-- **实验闭环：** 优先研究 [InferRSI](https://github.com/InferMatrixLab/InferRSI)，重点借鉴任务冻结、质量检查、独立复测和结果留档。
-- **多 Agent 与 Serving 集成：** 研究 [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) 的 Agent 协作、补丁管理和运行时设计；公开性能数据必须在目标环境复现。
-- **优化目标：** 以 [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) 为主要推理引擎，围绕 Scheduler、Model Runner、Attention、KV Cache、通信和模型执行路径定位瓶颈。
-- **算子研发：** 根据算子类型选择 [CANN Ops](https://gitcode.com/cann/cann-ops)、[CATLASS](https://gitcode.com/cann/catlass) 或 [TileLang](https://github.com/tile-ai/tilelang)，不能把它们视为同一种工具。
-- **评测与准入：** 自建固定模型、负载、软硬件版本和 SLA 的测试协议。正确性、模型质量和稳定性是硬门槛，性能提升不能覆盖质量回退。
+**核心研究判断：**
+- **第一优先级：RedRSI-Serve。** 同时覆盖 NVIDIA + 昇腾，重点研究双层自进化 Agent 工作流、受控代码修改、Serving 热更新/验证运行时，以及跨硬件场景的优化闭环。
+- **第二优先级：InferRSI。** 重点研究标准化实验 Harness、冻结基线、质量门禁、独立复测、知识库和实验追踪；它适合作为 RSI 实验可信度与可复现性的重点参照。
+- **第三优先级：ARSI。** 重点研究通用 RSI 的模块抽象、插件和策略组织方式，判断哪些设计适合内部平台化。
+- **第四优先级：Apple RSI-Inference Bench。** 重点研究推理优化任务与 Agent 能力的评测方法，不把其特定 GPU 测试结果直接外推到其他硬件。
 
-**关键判断：** RSI 框架负责“如何组织优化实验”，vLLM-Ascend 负责“优化发生在哪里”，算子工具链负责“底层实现怎么写”，Benchmark 负责“改动是否真的有效”。四者不能混为一谈。
+推理引擎、算子库、Profiler 和通信库在本文中是 **RSI 的优化对象、执行环境或观测工具**，不是本文的研究主角。NVIDIA 与昇腾将围绕相同 RSI 问题进行对照，不再采用“昇腾为主、NVIDIA 仅作补充”的组织方式。
 
 ---
+
+## 一、最值得关注的 RSI 仓库
+
+### 1. RedRSI-Serve
+
+<badge color="success">第一优先级｜NVIDIA + 昇腾</badge>
+
+[GitHub / RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve)
+
+这是当前最值得重点研究的项目。它将多 Agent RSI 工作流与生产推理 Serving Runtime 联合设计，目标不是单纯生成 Kernel 或搜索参数，而是在真实服务运行过程中持续发现瓶颈、生成修改、快速验证并沉淀优化结果。
+
+**为什么优先级最高：**
+- **跨生态覆盖：** README 明确列出 NVIDIA Hopper（H800、H20 等）和昇腾（910C、950DT）场景；引擎适配包含 SGLang、vLLM、vLLM-Ascend。
+- **研究对象完整：** 同时包含多 Agent 工作流、代码修改沙箱、验证任务调度、Serving 热更新运行时，不只是一个 Agent Prompt 或 Benchmark。
+- **关注优化闭环效率：** 其 Tier-1/2/3 热更新机制试图减少候选验证的重启、编译和缓存开销，这直接影响 RSI 能否进行高频迭代。
+- **具备跨硬件研究价值：** 可以比较相同 RSI 控制流程在 CUDA GPU 与 Ascend NPU 上的执行差异，以及不同 Serving Engine 的适配成本。
+
+**建议优先阅读：**
+1. [README / Architecture Overview](https://github.com/redai-studio/RedRSI-Serve#architecture-overview)：先理解双循环 Agent 工作流和系统组件。
+2. [Open-Source Engines](https://github.com/redai-studio/RedRSI-Serve/tree/main/engines)：检查 SGLang、vLLM、vLLM-Ascend 的适配边界和 Patch。
+3. [AGENTS.md](https://github.com/redai-studio/RedRSI-Serve/blob/main/AGENTS.md)：理解 Agent 的任务约束和操作流程。
+4. [Technical Report](https://arxiv.org/abs/2612.18163)：核对系统设计、实验设置、结果与限制。
+
+**需要重点验证的问题：**
+- NVIDIA 与昇腾是否使用同一套 RSI 策略，还是仅共享控制平面、底层执行分别适配？
+- 热更新覆盖哪些修改类型：调度策略、Python 代码、CUDA/NPU Kernel、Graph、权重或编译缓存？
+- 不同 Tier 的切换是否影响请求连续性、数值一致性和尾延迟？
+- 报告中的性能提升分别来自 RSI 搜索效率、Serving Runtime 优化，还是特定场景 Patch？基线是否一致？
+- 对目标硬件、驱动、CUDA/CANN、引擎版本的依赖是什么？哪些结果能够独立复现？
+
+> **证据口径：** 上述硬件覆盖和功能描述来自项目 README / 仓库材料；其中的 speedup 属于项目方报告，不等于本仓库已独立复现的结果。必须按硬件、模型、引擎版本和负载逐项核验。
+
+### 2. InferRSI
+
+[GitHub / InferRSI](https://github.com/InferMatrixLab/InferRSI)
+
+重点研究它如何把优化任务、基线、质量检查、性能测量、独立复测和知识沉淀组织成标准化 Harness。尤其关注其 CUDA、Ascend 等 Backend 的抽象边界，以及不同任务的质量门禁如何配置。
+
+### 3. ARSI
+
+[GitHub / ARSI](https://github.com/ARSI-LAB/ARSI)
+
+重点研究通用 RSI 框架的 Application、Plugin、Policy、Recipe 等抽象。关注其可插拔机制是否能支撑多引擎、多硬件和不同优化任务，而不是将通用框架误认为开箱即用的推理优化系统。
+
+### 4. Apple RSI-Inference Bench
+
+[GitHub / RSI-Inference Bench](https://github.com/apple-aiml-research/ml-rsi-inference-bench)
+
+重点研究如何定义推理优化任务、固定评测协议、验证输出质量并衡量 Agent 的优化能力。它更适合作为 Benchmark 方法论参考，而不是跨硬件性能对照结论。
+
+### 项目优先级总览
+
+| 优先级 | 项目 | 核心研究问题 | NVIDIA | 昇腾 |
+|---|---|---|---|---|
+| P0 | RedRSI-Serve | 多 Agent + Serving Runtime 如何构成可持续 RSI 闭环 | 项目明确覆盖 | 项目明确覆盖 |
+| P1 | InferRSI | 如何保证实验可信、可复现、可审计 | 支持 CUDA Backend，需按版本核验 | 支持 Ascend Backend，需按版本核验 |
+| P2 | ARSI | 通用 RSI 框架如何抽象和扩展 | 需验证具体适配 | 需验证具体适配 |
+| P2 | Apple RSI-Inference Bench | 如何评价推理优化 Agent | 以项目任务环境为准 | 不能默认支持 |
+
+这份排序表达的是**本研究的跟踪优先级**，不是对项目整体质量或性能的排名。
 
 ## 1. RSI 在推理优化中解决什么问题
 
@@ -51,9 +112,9 @@ RSI（Recursive Self-Improvement，递归自我改进）在推理系统中的价
 
 ---
 
-## 2. 技术栈：各项目应该放在哪一层
+## 二、RSI 系统架构：Agent、Harness、Serving Runtime 与优化对象
 
-下图是面向 Ascend 推理优化的**建议组合架构**，用于说明职责边界，不代表某个单一开源项目已经完整实现了所有模块。
+下图是面向 NVIDIA 与昇腾推理优化的**建议组合架构**，用于说明职责边界，不代表某个单一开源项目已经完整实现了所有模块。
 
 ![面向昇腾推理的 RSI 技术栈](assets/rsi-inference-stack.svg)
 
@@ -82,7 +143,7 @@ RSI（Recursive Self-Improvement，递归自我改进）在推理系统中的价
 
 ---
 
-## 3. 从 Agent 到硬件：一次优化具体如何发生
+## 三、RSI 从 Agent 到硬件：一次优化如何发生
 
 ![RSI 优化迭代流程](assets/rsi-optimization-loop.svg)
 
@@ -110,7 +171,7 @@ sequenceDiagram
     participant A as RSI Agent
     participant H as Experiment Harness
     participant G as Git Worktree
-    participant D as Ascend 测试环境
+    participant D as NVIDIA GPU / Ascend NPU 测试环境
     participant R as 结果与知识库
 
     O->>H: 提交冻结的模型、环境、负载与 SLA
@@ -152,11 +213,37 @@ sequenceDiagram
 
 ---
 
-## 4. 昇腾推理引擎：优先从哪里找瓶颈
+## 四、RSI 在推理引擎中的落地：NVIDIA 与昇腾对照
 
-### 4.1 vLLM-Ascend 的主要观察面
+### 4.1 两类硬件生态中的 Serving Engine
 
-[vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) 是 vLLM 的昇腾硬件插件。建议先沿请求执行路径建立代码和 Profile 的对应关系：
+RSI 框架本身不等于推理引擎。它需要接入实际运行的 Engine，读取运行证据，并在受控边界内修改和验证引擎。RedRSI-Serve 的研究价值之一，就是把这种接入做成了可交付的 Runtime / Engine 适配。
+
+| 维度 | NVIDIA GPU | 昇腾 NPU | RSI 研究重点 |
+|---|---|---|---|
+| 主要 Serving Engine | vLLM、SGLang | vLLM-Ascend、MindIE、SGLang（需核验适配版本） | 同一优化任务如何跨引擎表达和执行 |
+| Kernel / 算子路径 | CUDA、Triton、CUTLASS、FlashInfer 等 | CANN、Ascend C、CATLASS、TileLang-Ascend 等 | Agent 能否识别后端差异并选择正确的修改入口 |
+| 通信与并行 | NCCL、NVLink / NVSwitch、InfiniBand | HCCL、灵衢及 RoCE 等 | 通信瓶颈的证据采集、优化候选与复测 |
+| Graph / Runtime | CUDA Graph、CUDA Runtime | ACL Graph、CANN Runtime | 热更新、Graph 重建、缓存生命周期和服务连续性 |
+| 性能观测 | Nsight Systems / Compute、框架指标 | msprof、MindStudio、框架指标 | Profile 是否可被 Agent 稳定解析并形成可验证假设 |
+
+表中列出的是两类生态的典型技术入口，不代表所有组合均被 RedRSI-Serve 原生支持。必须以对应 Engine Release、项目 Patch 和硬件环境实测为准。
+
+### 4.2 NVIDIA：优先研究的优化入口
+
+在 NVIDIA 环境中，建议以 RedRSI-Serve 的 SGLang / vLLM 适配为入口，重点追踪：
+- Scheduler、Continuous Batching、Prefill / Decode 调度与请求队列；
+- Attention、Paged KV Cache、Speculative Decoding 等热点路径；
+- CUDA Graph 捕获与重放、Kernel Launch、编译和缓存；
+- TP / PP / EP 通信及 NCCL、NVLink 等链路开销；
+- CUDA / Triton / CUTLASS / FlashInfer 的算子候选如何被 RSI 工作流生成、验证和集成。
+
+不要把某个 Kernel 的 microbenchmark 加速直接视为服务收益；必须回到固定负载的端到端 Serving 测试。
+
+### 4.3 昇腾：优先研究的优化入口
+
+[vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) 是重点观察对象。沿请求执行路径定位：
+
 
 | 模块 | 需要回答的问题 | 典型观测 |
 |---|---|---|
@@ -169,7 +256,7 @@ sequenceDiagram
 
 不要只凭模块名称判断瓶颈。需要把端到端指标与 Trace、算子级数据关联起来，确认耗时确实落在目标路径。
 
-### 4.2 昇腾算子工具链如何选择
+### 4.4 昇腾算子工具链如何选择
 
 | 工具 | 适合的工作 | 开始前需要确认 |
 |---|---|---|
@@ -186,7 +273,7 @@ sequenceDiagram
 4. 对矩阵类算子评估 CATLASS；对适合 DSL 探索的算子评估 TileLang；需要通用算子实现和工程集成时检查 CANN Ops。
 5. 单算子正确性通过后，接回真实引擎测端到端收益。
 
-### 4.3 硬件和版本兼容不能想当然
+### 4.5 硬件和版本兼容不能想当然
 
 Ascend A2/A3/910 系列与 950 系列可能在指令能力、编译器、算子实现和软件配套方面存在差异。每个实验必须记录芯片型号、卡数、服务器和互联拓扑；CANN、驱动、固件和编译器版本；PyTorch、torch_npu、vLLM、vLLM-Ascend 版本或 commit；算子库、TileLang 及适配器版本；模型、精度、并行策略和完整启动参数。
 
@@ -194,7 +281,7 @@ Ascend A2/A3/910 系列与 950 系列可能在指令能力、编译器、算子�
 
 ---
 
-## 5. 如何证明优化有效
+## 五、如何证明 RSI 优化有效
 
 ### 5.1 必须通过的质量门禁
 
@@ -229,7 +316,7 @@ Ascend A2/A3/910 系列与 950 系列可能在指令能力、编译器、算子�
 
 ---
 
-## 6. 建议的落地路线
+## 六、RSI 工程落地路线
 
 ### 阶段 1：建立可重复基线
 
@@ -287,7 +374,7 @@ experiment/
 
 ---
 
-## 7. 风险与工程边界
+## 七、风险与工程边界
 
 1. **不要把 Agent 自我评价当作验收结果。** 结论必须来自 Harness 的原始测量和门禁结果。
 2. **不要无限循环。** 每轮设置时间、候选数、设备占用和收益阈值；连续无收益时停止。
@@ -299,28 +386,28 @@ experiment/
 
 ---
 
-## 8. 参考资料与后续核验入口
+## 八、参考资料与后续核验入口
 
 以下为本专题跟踪的项目入口。项目活跃度、release 和兼容状态会变化，使用前应检查对应分支、文档和版本矩阵。
 
-### RSI 框架与评测
+### RSI 框架与评测（核心跟踪对象）
 
-- [InferRSI](https://github.com/InferMatrixLab/InferRSI) — 实验工作流、Benchmark 和质量检查。
+- [InferRSI](https://github.com/InferMatrixLab/InferRSI) — P1：实验工作流、Benchmark 和质量检查。
 - [InferRSI Architecture](https://github.com/InferMatrixLab/InferRSI/blob/main/docs/architecture.md) — 架构说明。
-- [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) — 多 Agent 推理服务优化。
+- [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) — **P0：跨 NVIDIA 与昇腾的多 Agent 推理服务 RSI 系统，本文首要研究对象。**
 - [ARSI](https://github.com/ARSI-LAB/ARSI) — 可插拔 RSI 框架。
 - [ARSI Architecture](https://github.com/ARSI-LAB/ARSI/blob/master/docs/users/concepts/architecture.md) — 架构概念。
 - [Apple RSI-Inference Bench](https://github.com/apple-aiml-research/ml-rsi-inference-bench) — 推理优化任务与评价方法。
 - [RedRSI-Serve Technical Report](https://arxiv.org/abs/2612.18163) — 项目技术报告。
 
-### 推理引擎与算子工具链
+### RSI 的执行环境与优化对象（辅助跟踪）
 
-- [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) — 昇腾推理插件。
+- [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) — 昇腾推理插件；与 NVIDIA 侧 vLLM / SGLang 对照研究。
 - [vLLM](https://github.com/vllm-project/vllm) — 上游推理引擎。
 - [CANN Ops](https://gitcode.com/cann/cann-ops) — 昇腾算子实现入口。
 - [CATLASS](https://gitcode.com/cann/catlass) / [CATLASS 文档](https://catlass.readthedocs.io/en/latest/) — 矩阵类算子模板。
 - [TileLang](https://github.com/tile-ai/tilelang) / [TileLang-Ascend](https://github.com/tile-ai/tilelang-ascend) — Kernel DSL 与 Ascend 适配。
-- [FlashInfer](https://github.com/flashinfer-ai/flashinfer) — NVIDIA 侧推理 Kernel 参考。
+- [FlashInfer](https://github.com/flashinfer-ai/flashinfer) — NVIDIA 侧推理 Kernel 参考；用于理解 RSI 可操作的算子优化对象，不作为 RSI 框架。
 
 ### 后续更新检查清单
 
@@ -330,7 +417,7 @@ experiment/
 - [ ] vLLM-Ascend 的 release、硬件支持、CANN 兼容矩阵和关键性能路径是否变化。
 - [ ] CANN Ops、CATLASS、TileLang / TileLang-Ascend 是否增加关键算子、编译器或硬件支持。
 - [ ] Apple Benchmark 是否新增任务、模型、硬件或评价规则。
-- [ ] 是否出现可复现的 Ascend 端到端 RSI 优化案例。
+- [ ] RedRSI-Serve 在 NVIDIA 与昇腾上的新引擎适配、场景包、Runtime 机制和独立复测证据。\n- [ ] 是否出现可复现的 NVIDIA 与昇腾端到端 RSI 优化案例。
 - [ ] 更新时明确区分官方实现、项目方报告、论文主张和内部复测结论。
 
 > **维护原则：** 只在有可核验的新信息时修改结论；不以堆砌链接、复制宣传数字或单纯增加篇幅作为更新成果。
