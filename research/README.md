@@ -6,4 +6,4 @@
 
 ## 专题索引
 
-- [RSI 驱动的推理引擎与算子自动优化调研](infra-rsi-inference-optimization.md)：面向工程师的 RSI 框架选型、vLLM-Ascend 优化路径、算子工具链、实验门禁与落地路线，包含技术栈架构图和优化闭环图。
+- [RSI 专项研究：面向 NVIDIA 与昇腾的推理系统递归自我改进](infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为 P0 核心项目，横向研究 NVIDIA 与昇腾上的 RSI Agent 工作流、Serving Runtime、实验 Harness、项目优先级、验证方法与工程落地。
