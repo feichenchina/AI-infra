@@ -10,6 +10,7 @@ AI Infrastructure 技术知识库，聚焦 AI 计算基础设施、推理系统�
 - [硬件基础设施](docs/hardware/README.md)：GPU/NPU、互联、网络和存储。
 - [Agent 文档](docs/agents/README.md)：Agent 定义、工作流和协作规范。
 - [技术研究](research/README.md)：论文、开源项目与技术专题研究。
+  - [RSI 推理引擎与算子自动优化](research/infra-rsi-inference-optimization.md)：RSI 框架选型、昇腾优化工具链和自动优化闭环。
 
 ## 仓库约定
 
