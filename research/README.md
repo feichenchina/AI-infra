@@ -6,4 +6,4 @@
 
 ## 专题索引
 
-- [RSI 专项研究：面向 NVIDIA 与昇腾的推理系统递归自我改进](infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为 P0 核心项目，横向研究 NVIDIA 与昇腾上的 RSI Agent 工作流、Serving Runtime、实验 Harness、项目优先级、验证方法与工程落地。
+- [RSI 专项研究：让推理系统具备可验证的自我改进能力](infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为 P0 核心案例，深挖多 Agent 双循环、治理沙箱、验证调度和多级 Hot-Swap Runtime；以 InferRSI、ARSI、Apple Benchmark 作能力对照，并围绕 NVIDIA 与昇腾建立统一实验协议和跨硬件验证方法。
