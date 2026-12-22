@@ -26,7 +26,7 @@ RSI 专项研究的核心不是罗列推理框架、算子库或硬件产品，�
 
 ### 1. RedRSI-Serve
 
-<badge color="success">第一优先级｜NVIDIA + 昇腾</badge>
+**优先推荐：昇腾 + NVIDIA**
 
 [GitHub / RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve)
 
