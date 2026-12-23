@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-22  
+> **研究日期：** 2026-12-23  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -33,6 +33,42 @@
 因此，本文不把 vLLM、SGLang、CANN、CUDA、算子库或 Profiler 当作 RSI 研究主角。它们是 RSI 的**被优化系统、执行后端和观测工具**。
 
 ---
+
+## 0.1 本轮跟踪更新（2026-12-23）
+
+本轮实质变化集中在昇腾推理软件栈与算子工具链。RedRSI-Serve、InferRSI、ARSI、Apple RSI-Inference Bench 的研究分工和优先级暂不调整；但 vLLM-Ascend、CATLASS、TileLang-Ascend 的新版本和兼容信息，已经改变 RSI Agent 在昇腾侧可搜索、可验证的优化空间。
+
+### 本轮确认的变化
+
+| 项目 | 本轮观察 | 证据级别 | 对 RSI 研究的影响 |
+|---|---|---|---|
+| vLLM-Ascend | v0.34.0 版本线对齐 vLLM 0.34.0；官方说明列出 CANN 9.3.0、PyTorch 2.10.0、torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2 等组合。A2/A3 增加 GQA INT8 KV Cache，950 增加 HIF8 C8 KV Cache 与原生 Block-wise FP8 | 官方 Release Notes / 兼容文档 | 将 KV dtype、量化路径和卡型纳入 RSI 搜索空间；不能仅凭“Ascend 支持”判断能力 |
+| vLLM-Ascend main / v0.35.0rc1 | 官方矩阵列出 v0.35.0rc1 与 CANN 9.3.0、PyTorch 2.13.0 / torch_npu 2.13.0.post1+dev、Triton Ascend 3.6.0+dev 的开发组合 | 官方版本矩阵；RC / main 开发组合 | 实验必须锁定完整版本行，不能混装不同版本的依赖 |
+| CATLASS v2.2.0 | 2026-10-30 官方发布：Python 增加 SIMT 线程编程、量化能力与推理样例；C++ 增加 Ascend 950 HSTU 推理样例，并修复 MLA 精度边界及 950 Flash Attention Chunk Prefill 多 KV Head 精度问题 | 昇腾官方发布信息 | 将 SIMT、量化、HSTU / Attention 样例纳入候选空间；把精度边界与非法输入回归纳入 verifier |
+| TileLang-Ascend v0.1.2.000-release | GitHub Releases 列出的最新正式标签；增加 AI Core 异常 dump，要求 CANN 9.3.0+，并改善 editable install 与设备探测 | GitHub Release | 有助于 Kernel 失败诊断；异常 dump 默认关闭，不能据此推断所有卡型均已验证 |
+| CANN Ops | 官方软件包索引按 910B、A3、950 等硬件提供独立 Ops 包和版本轨迹 | 官方 Ascend 软件包索引 | 环境指纹必须记录具体硬件 Ops 包，不能只记录 CANN Toolkit 主版本 |
+
+### 兼容性边界：不能把一个版本号当成整套环境
+
+截至本轮核查，vLLM-Ascend 官方版本策略给出的组合包括：
+
+- **v0.34.0rc1：** vLLM 0.34.0、CANN 9.3.0_20261128161700、PyTorch 2.10.0 / torch_npu 2.10.0.post7、Triton Ascend 3.6.0.post2。
+- **v0.35.0rc1：** vLLM 0.35.0、CANN 9.3.0_20261203200000、PyTorch 2.13.0 / torch_npu 2.13.0.post1+dev20261216、Triton Ascend 3.6.0+dev20261215。
+
+这两行是不同的 RC / 开发组合，不应拼接。官方安装说明还区分 HDK、CANN Toolkit + Ops、NNAL、TorchNPU、Triton Ascend、FLA NPU、KV 传输和 KV Pool 依赖；Triton Ascend 的适用硬件并不覆盖所有 Atlas 产品。部署应以目标卡型对应版本的完整兼容矩阵为准。
+
+**对 A2 / A3 / 910 / 950 的研究建议：**
+
+1. 将 A2、A3、910C、950DT / 950PR 分开建环境与任务标签，不把“910 系列”视为完全同质目标。
+2. KV Cache 优化分别记录 KV dtype、量化方式、GQA / MLA 结构、分页策略、Prefill/Decode 角色及卡型支持。
+3. Kernel 优化记录 CANN Toolkit 与具体硬件 Ops 包、Triton Ascend、CATLASS / TileLang 版本及编译目标。
+4. 将编译通过、单算子正确、模型正确、服务可用、性能可复现作为不同门槛；CPU-only 构建或单算子通过不代表 NPU Serving 已验证。
+
+### 核心 RSI 项目状态复核
+
+本轮重新检查了四个核心 RSI 仓库入口，均可访问，暂未发现足以改变项目优先级的一手证据。RedRSI-Serve 当前公开列出 910C / 950DT 与 NVIDIA 场景、Engine Patch 和 scenario release；这些性能结果仍属于项目方公开材料，应按基线 commit、模型、负载和 verifier 独立复测。InferRSI 与 ARSI 继续作为 Harness 和可插拔框架对照；Apple Benchmark 应按自身任务环境理解，不能外推为昇腾原生支持。
+
+本轮没有找到足够一手证据证明另一个新项目在“真实推理引擎 / Kernel 修改 + 独立验证 + 递归优化”完整链路上优于或补足现有四项，因此不新增项目、不调整 P0–P2 排序。
 
 ## 1. P0 深挖：RedRSI-Serve
 
@@ -447,6 +483,17 @@ rsi-experiment/
 - [vLLM-Ascend](https://github.com/vllm-project/vllm-ascend) — 昇腾侧主要 Serving Engine 适配对象。
 - [CANN](https://www.hiascend.com/software/cann) — 昇腾软件栈；在本专题中作为 Kernel / Runtime 执行后端。
 - [TileLang](https://github.com/tile-ai/tilelang) / [TileLang-Ascend](https://github.com/tile-ai/tilelang-ascend) — Kernel DSL 与 Ascend 后端研究入口。
+
+### 2026-12-23 新增跟踪来源
+
+- [vLLM-Ascend Release Notes](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/release_notes.html) — v0.34.0 版本线、A2/A3/950 新增能力、依赖升级与弃用项。
+- [vLLM-Ascend Versioning Policy](https://docs.vllm.ai/projects/ascend/en/latest/community/versioning_policy.html) — v0.34.0rc1、v0.35.0rc1 的依赖组合；区分 release 与 main。
+- [vLLM-Ascend v0.34.0 Release Feedback](https://github.com/vllm-project/vllm-ascend/issues/26812) — RC 验证信息与测试环境字段；Feedback Issue 不是稳定版发布证明。
+- [vLLM-Ascend v0.34.0rc Installation](https://docs.vllm.ai/projects/ascend/en/v0.34.0rc/getting_started/installation.html) — HDK、CANN Toolkit + Ops、NNAL、TorchNPU、Triton Ascend 等组合与硬件适用范围。
+- [CATLASS v2.2.0 发布说明](https://www.hiascend.com/activities/dynamic-news/815) — 2026-10-30 发布；SIMT、量化、950 HSTU 样例和精度修复。
+- [CATLASS v2.2.0 源码标签](https://gitcode.com/cann/catlass/tree/v2.2.0) — 官方源码入口。
+- [TileLang-Ascend Releases](https://github.com/tile-ai/tilelang-ascend/releases) — v0.1.2.000-release 与 CANN 9.3.0+ AI Core dump 等变化。
+- [Ascend Conda 软件包索引](https://repo.huaweicloud.com/ascend/repos/conda/linux-64/) — 按 910B、A3、950 等型号区分的 CANN Ops 软件包版本与时间戳。
 
 ### 更新与证据维护规则
 
