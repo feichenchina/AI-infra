@@ -10,7 +10,7 @@ AI Infrastructure 技术知识库，聚焦 AI 计算基础设施、推理系统�
 - [硬件基础设施](docs/hardware/README.md)：GPU/NPU、互联、网络和存储。
 - [Agent 文档](docs/agents/README.md)：Agent 定义、工作流和协作规范。
 - [技术研究](research/README.md)：论文、开源项目与技术专题研究。
-  - [RSI 专项研究：让推理系统具备可验证的自我改进能力](research/infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为核心，研究 NVIDIA 与昇腾上的推理服务 RSI、Agent 工作流、热更新 Runtime、实验验证，以及 CANN / CATLASS / TileLang 等昇腾算子工具链的版本与硬件适配。
+  - [RSI 专项研究：让推理系统具备可验证的自我改进能力](research/infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为核心，研究 NVIDIA 与昇腾上的推理服务 RSI、Agent 工作流、热更新 Runtime 和实验验证；持续跟踪 vLLM-Ascend、CANN Ops、CATLASS、TileLang（含 Ascend 950 PTO）及 Foretoken 等相关项目。
 
 ## 仓库约定
 
