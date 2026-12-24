@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-23  
+> **研究日期：** 2026-12-24  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -69,6 +69,72 @@
 本轮重新检查了四个核心 RSI 仓库入口，均可访问，暂未发现足以改变项目优先级的一手证据。RedRSI-Serve 当前公开列出 910C / 950DT 与 NVIDIA 场景、Engine Patch 和 scenario release；这些性能结果仍属于项目方公开材料，应按基线 commit、模型、负载和 verifier 独立复测。InferRSI 与 ARSI 继续作为 Harness 和可插拔框架对照；Apple Benchmark 应按自身任务环境理解，不能外推为昇腾原生支持。
 
 本轮没有找到足够一手证据证明另一个新项目在“真实推理引擎 / Kernel 修改 + 独立验证 + 递归优化”完整链路上优于或补足现有四项，因此不新增项目、不调整 P0–P2 排序。
+
+## 0.2 本轮跟踪更新（2026-12-24）
+
+本轮出现了会改变昇腾侧 RSI 研究范围的实质变化：**vLLM-Ascend 的 0.35.0rc1 兼容组合已进入官方版本矩阵，main 分支文档开始覆盖 A5；上游 TileLang v0.1.16 已加入 Ascend 950 PTO 后端；Foretoken 则成为值得观察的新 RSI 推理编排项目。** 这些信息不改变 RedRSI-Serve 的 P0 地位，但要求将 A5、950 PTO 和“推理集群控制面 RSI”纳入跟踪。
+
+### 0.2.1 vLLM-Ascend：从 0.34 RC 继续推进到 0.35 RC，并出现 A5 主线能力
+
+| 项目变化 | 一手来源所示内容 | 证据状态 | RSI 影响 |
+|---|---|---|---|
+| v0.35.0rc1 | 官方版本矩阵记录 vLLM 0.35.0、CANN 9.3.0_20261203200000、PyTorch 2.13.0 / TorchNPU 2.13.0.post1+dev20261216、Triton Ascend 3.6.0+dev20261215 | 官方 RC 兼容组合；不是稳定版承诺 | 新建实验时将其作为独立候选环境，禁止与 v0.34 RC 依赖拼装 |
+| A5 主线 | main / latest 发布说明新增 A5 UBX、A5 PCIe 镜像；A5 UBX 镜像包含目标平台 CANN 950 Ops 包 | 官方文档 / 镜像构建变更 | 将 A5 镜像、Ops 包、运行时和算子可见性纳入新后端适配验证 |
+| 原生 MXFP4 | 对 weight-only `mxfp4-pack-quantized`（group size 32、无 activation recipe）检查点，支持通过 W4A8 MXFP 后端和动态 MXFP8 activation 运行，文档提及原生 Kimi-K3 checkpoint | 官方 Release Notes；支持条件明确 | 增加权重格式识别、量化路径选择和模型质量回归任务 |
+| A5 分层 MC2 | A5 支持通过 `enable_mc2_hierarchy_comm=true` 或 `mc2_comm_alg="hierarchy"` 开启层次通信，要求 `enable_fused_mc2=0` | 官方 Release Notes | RSI 的通信策略搜索应把配置约束与硬件代际绑定 |
+| 非 root Ops 可读 | 发布镜像中的算子库权限调整，避免非 root 服务进程因缺少算子访问权限而失败 | 官方 Release Notes | 将容器 UID / GID 与 Ops 文件权限作为部署验证项 |
+
+**版本边界要特别注意：** v0.35.0rc1 是 2026-12-22 的 Release Candidate，不是 GA 稳定版。官方版本策略明确要求 main 使用其指定的 vLLM commit，不能随意搭配 PyPI / tag 版本。main / latest 文档中 A2、A3、310P 与 A5 镜像的 CANN 版本描述，和 RC 矩阵中的 CANN 9.3.0 组合属于不同分支 / 镜像目标；A5 UBX、A5 PCIe 也列有不同的 CANN 基础镜像标签。部署必须选取目标版本行和卡型镜像，不能把不同文档行合并成一个“通用 CANN 版本”。
+
+### 0.2.2 设备支持边界：910、910C、A2/A3 与 950 不能混称
+
+官方 vLLM-Ascend FAQ 当前列出 A2、A3、950PR / 950DT 产品系列，以及实验性 Atlas 推理系列产品；同时明确写出 **Ascend 910 和 910 Pro B 尚未规划支持**。这与 910C 不同：vLLM-Ascend 的模型 / Release 验证材料中存在 910C 场景，但不能把 910C 证据外推到经典 Ascend 910 或 910 Pro B。
+
+建议在 RSI 任务元数据中使用明确设备标签：
+
+- `A2`、`A3`：按具体产品与 CANN / TorchNPU / Triton Ascend 组合区分。
+- `910C`：作为已出现在 vLLM-Ascend 场景材料中的独立设备标签；每个模型和功能仍需单独核验。
+- `Ascend 910`、`910 Pro B`：当前 FAQ 标注未规划支持，不得从 910C 支持推断。
+- `950DT`、`950PR`：区分产品型号和功能 / 镜像覆盖；950DT 的 v0.34 RC 模型验证不等于所有 950PR 产品组合都已通过相同验证。
+- `A5`：目前应标记为 main / latest 文档中的新开发与镜像覆盖线；不能自动标记为 v0.35.0rc1 全功能验证通过。
+
+### 0.2.3 TileLang：上游 950 PTO 与 TileLang-Ascend 不能视为同一发布线
+
+本轮最值得纳入的算子开发变化是 **TileLang 上游 v0.1.16（2026-11-27）**：发布说明加入 Ascend 950 PTO backend，支持 `target="pto"`、以 `tvm_ffi` 为默认执行后端、`T.vmi` 虚拟机指令、SIMD VF 向量化、独立 AIV 执行、共享标量存储和片上地址布局等能力，并列出 FlashMLA 等调度 Kernel。
+
+这与独立仓库 **TileLang-Ascend v0.1.2.000-release** 是不同技术路线 / 发布线。后者面向 Ascend NPU，支持 Ascend C & PTO 和 NPU-IR 路线；其 v0.1.2 release 增加 AI Core 异常 dump（需要 CANN 9.3.0+，默认关闭），并包含 Sparse Attention、MLA Decode、GQA/MHA、MoE、W4A8 GEMM 等大量 Kernel 样例与测试。不要把上游 TileLang 950 PTO 的能力表述为 TileLang-Ascend v0.1.2 已经提供，也不要把 v0.1.2 的 A2/A3 Kernel 样例直接外推为上游 TileLang 950 后端能力。
+
+**对 RSI 的直接影响：** 950 的候选 Kernel 搜索空间应同时跟踪上游 PTO 和 TileLang-Ascend 独立路线；每个候选需记录 DSL 仓库、分支 / tag、编译器后端、CANN 版本、芯片目标和运行时 ABI。对 AI Core dump，应将异常输入留存、可复现重放和 verifier 集成作为调试闭环，而不是将“支持 dump”视为性能提升。
+
+### 0.2.4 新项目观察：Foretoken 暂列观察名单，不调整 P0–P2
+
+[Foretoken](https://github.com/shiweijiezero/foretoken) 是本轮检索发现的公开仓库，README 将其定位为基于 vLLM / SGLang 的生成式推理集群编排框架，统一部署、评测和 Profile，并明确提出由 Agent 修改推理系统、测量结果、驱动下一轮 RSI。它的 RSI、Evaluation、Profiling 和硬件支持状态均标记为 **In development**；请求路由和分布式推理仍标记为 Research。README 当前描述的硬件共用接口面向 NVIDIA 与 MetaX，未提供昇腾原生支持证据。
+
+| 评估维度 | 当前观察 |
+|---|---|
+| 与 RSI 的关系 | 明确面向 inference RSI 的集群编排与优化闭环 |
+| 主要价值 | 将部署、实例管理、路由、自动扩缩、Benchmark 与 Profile 放入同一控制面 |
+| 当前成熟度 | README 将 RSI / Evaluation / Profiling 标记为 In development |
+| 硬件范围 | README 提及 NVIDIA 与 MetaX；没有证据表明支持 Ascend |
+| 许可证 | 仓库提供 Apache-2.0 LICENSE |
+| 本专题处理 | **观察名单，不进入核心项目排名**；待出现可复现的 Agent 优化任务、独立验证结果和更明确的硬件适配证据后再评估 |
+
+Foretoken 与 RedRSI-Serve 的差异值得继续观察：前者偏推理集群编排、部署和控制面，后者的研究重点是 Agent 工作流与 Serving Runtime 热更新的协同。二者可能互补，但目前没有一手证据证明它们已经集成。
+
+### 0.2.5 核心项目与许可证状态复核
+
+本轮核对了核心仓库入口及其 LICENSE 文件：RedRSI-Serve、InferRSI、ARSI 均提供 Apache-2.0；TileLang 与 TileLang-Ascend 提供 MIT；Foretoken 提供 Apache-2.0；Apple RSI-Inference Bench 使用 Apple Sample Code License，不能简单按 Apache / MIT 项目对待。Apple 仓库当前 README 描述 37 个任务，评测基于 vLLM / SGLang 和真实 GPU；仓库页面显示历史提交数有限，本轮没有发现足以改变其 Benchmark 定位的新增发布证据。
+
+许可证存在不代表所有依赖、模型权重、子模块或第三方 Kernel 都自动采用相同许可；正式集成前仍需检查依赖树和各子目录声明。
+
+### 0.2.6 本轮结论与落地优先级
+
+1. **不调整 RSI 核心项目优先级：** RedRSI-Serve 仍为 P0，InferRSI 为 P1，ARSI 与 Apple Benchmark 为 P2。
+2. **新增 Foretoken 观察项：** 先跟踪其 RSI / evaluation 功能从 In development 走向可复现状态的证据，不因 README 的目标描述就认定已形成完整闭环。
+3. **昇腾硬件矩阵增加 A5，并显式排除错误外推：** 910C 不等于 Ascend 910；A5 main 文档不等于 v0.35 RC 已全量支持；950DT 案例不等于 950PR 全面验证。
+4. **950 算子优化增加 TileLang 上游 PTO 路线：** 与 TileLang-Ascend 独立发布线并行研究，分别锁定工具链和运行时版本。
+5. **增加量化与通信优化任务：** 对 vLLM-Ascend 的 MXFP4 → W4A8/MXFP8 路径、A5 hierarchical MC2 分别建立正确性、模型质量、通信与端到端性能验收。
+6. **把安装 / 运行时可见性纳入 verifier：** CANN Ops 包型号、容器基础镜像、非 root 权限和多 Rank 设备状态均应成为环境预检项。
 
 ## 1. P0 深挖：RedRSI-Serve
 
@@ -502,3 +568,17 @@ rsi-experiment/
 - 项目 README 的性能数字标注为“项目方报告”；论文结果标注为“论文报告”；只有具备原始数据和独立复测的结果才能标注为“已复现”。
 - 不因工具链出现新版本就扩展成泛化 AI Infra 知识库；只有当变化影响 RSI 的观测、候选生成、执行、验证或回滚时，才纳入本专题。
 - 没有实质变化时不制造更新；每次更新应记录来源、变化点、影响判断和验证状态。
+
+### 2026-12-24 新增跟踪来源
+
+- [vLLM-Ascend v0.35.0rc1 版本矩阵](https://docs.vllm.ai/projects/ascend/en/latest/community/versioning_policy.html) — 2026-12-22 RC 依赖组合与 main / release 分支约束。
+- [vLLM-Ascend v0.35.0rc 安装指南](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/getting_started/installation.html) — A2、A3、950DT 等目标平台的 CANN 9.3.0 镜像选择。
+- [vLLM-Ascend 最新 Release Notes](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/release_notes.html) — A5 镜像、MXFP4、hierarchical MC2、CANN Ops 和非 root 权限变化。
+- [vLLM-Ascend Hardware FAQ](https://docs.vllm.ai/projects/ascend/en/v0.35.0rc/faqs.html) — A2 / A3 / 950PR / 950DT 范围及 Ascend 910 / 910 Pro B 未规划支持说明。
+- [vLLM-Ascend v0.34.0rc1 Release Feedback](https://github.com/vllm-project/vllm-ascend/issues/23465) — DeepSeek-V4.1-Flash、Kimi-K3.1-Pro 的模型 / 产品范围及对应依赖；Issue 中的范围不等于所有组合均已独立复现。
+- [TileLang v0.1.16 Releases](https://github.com/tile-ai/tilelang/releases) — 2026-11-27 Ascend 950 PTO backend 与 VMI / SIMD / AIV 能力。
+- [TileLang-Ascend v0.1.2.000-release](https://github.com/tile-ai/tilelang-ascend/releases) — AI Core dump、CANN 9.3.0+ 要求及 Attention / MLA / MoE / 量化 Kernel 样例。
+- [Foretoken Repository](https://github.com/shiweijiezero/foretoken) — 新发现的 RSI-friendly inference orchestration；当前 RSI / Evaluation / Profiling 标记为 In development，README 提及 NVIDIA / MetaX。
+- [Foretoken License](https://github.com/shiweijiezero/foretoken/blob/main/LICENSE) — Apache-2.0。
+- [InferRSI Reference Matrix](https://github.com/InferMatrixLab/InferRSI/blob/main/docs/reference-matrix.md) — 当前项目的 Ascend / MindIE-SD 等知识与技能参考矩阵。
+- [ARSI Built-in Components](https://github.com/ARSI-LAB/ARSI/blob/master/docs/users/guides/built-in-components.md) — inference parameter search 与 Triton-Ascend / Ascend C operator-search 能力说明。
