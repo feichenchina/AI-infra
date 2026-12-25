@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-24  
+> **研究日期：** 2026-12-25  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -582,3 +582,81 @@ rsi-experiment/
 - [Foretoken License](https://github.com/shiweijiezero/foretoken/blob/main/LICENSE) — Apache-2.0。
 - [InferRSI Reference Matrix](https://github.com/InferMatrixLab/InferRSI/blob/main/docs/reference-matrix.md) — 当前项目的 Ascend / MindIE-SD 等知识与技能参考矩阵。
 - [ARSI Built-in Components](https://github.com/ARSI-LAB/ARSI/blob/master/docs/users/guides/built-in-components.md) — inference parameter search 与 Triton-Ascend / Ascend C operator-search 能力说明。
+
+
+---
+
+## 10. 2026-12-25 跟踪更新：实验门禁与昇腾算子后端进展
+
+> 本节只记录本轮核验到、且会影响 RSI 优化工作流或昇腾候选执行/验证路径的变化。项目发布说明不等于本研究已独立复现。
+
+### 10.1 本轮结论变化
+
+1. **InferRSI v0.4.17（2026-12-23，预发布版）**增加候选多阶段正确性筛查与反作弊预检、对冻结 Ascend 原始 Kernel 的对照、KV/调度 Workload 的 Host Module Replay，以及 Agent Trace。它将“候选筛查—原始算子对照—回放—独立测量”的证据链进一步具体化。Release notes 明确声明：构建与 scaffold 检查不能证明 campaign PASS、模型质量或服务性能；相关结论仍需冻结证据和验收 Issue。**这是软件功能变化，不是性能结果。**
+2. **RedRSI-Serve v1.2**在 2026-12-22 的主线提交中，将 Day-0 lossless 优化预集成到 Hot-Swap 基础引擎，涉及 Kunlun P800 XPU Graph/C++ Ops、SGLang、vLLM 与 vLLM-Ascend。候选来源因此扩展为“Agent 搜索 + 已知优化基线”；但提交标题不能证明所有后端、芯片和场景均通过数值与性能验收。
+3. **ARSI**于 2026-12-24 合并 PR #147，改进结构化 Agent 结果，并让 Memory 角色聚焦相关经验。值得跟踪其是否改善经验检索与跨任务复用；目前没有足够证据将其解释为推理性能提升。
+4. **vLLM-Ascend KV Pool / AscendStore**在 2026-12-25 主线提交 #27605 修复 bulk save 暂时持有 KV Block 引用导致长 Prefill 反复抢占的问题：仅当待完成保存确实可能释放 Block 时才延迟抢占。PR 给出四卡 DeepSeek-V4 DSpark 复现背景及 144 组引用组合测试，但测试说明本地 pytest 收集因缺少 NumPy 未完成；应标为提交方报告的回归测试，不视为完整端到端复测。
+5. **TileLang v0.1.16**正式包含 Ascend 950 PTO backend：支持 PTO target、VMI、T.SimdVF 内自动向量化、独立 AIV 执行、共享标量存储和精确片上 Buffer 地址布局。它与 TileLang-Ascend 独立仓库的 v0.1.2.000-release 不是同一发布线。
+6. **新增观察项目 flash-linear-attention-npu**。公开 README 列出 A2/A3/A5 SoC 选择、KDA/GDN 算子与 CANN 依赖门槛；它可成为 RSI 候选实现和对照基线，但本身不是 RSI Agent 或 Harness。
+7. **Apple RSI-Inference Bench**于 2026-12-21 增加 Leaderboard 页面入口；README 当前描述 37 项任务，Engine 为 vLLM 20 / SGLang 17，硬件 H100 17 / B200 20。该评测仍不能外推为昇腾分数。
+
+### 10.2 本轮项目状态与优先级
+
+| 项目 | 本轮核验到的变化 | 对 RSI 的影响 | 状态 / 证据边界 |
+|---|---|---|---|
+| RedRSI-Serve | 2026-12-22 提交 3fe886c：v1.2 Day-0 lossless 优化预集成至 Kunlun、SGLang、vLLM、vLLM-Ascend Hot-Swap Base Engines | 研究已知优化如何成为初始基线，以及如何与 Agent 搜索归因隔离 | 主线提交存在；不推导所有硬件均验证 |
+| InferRSI | v0.4.17，2026-12-23，Pre-release；候选多级筛查、Ascend Frozen Kernel Compare、KV/调度 Host Replay、Agent Trace | 实验协议与候选门禁价值上升，建议与 RedRSI 同步深入跟踪 | 软件变更记录；性能和 campaign PASS 仍需独立证据 |
+| ARSI | 2026-12-24 合并 PR #147：结构化 Agent 结果、Memory 角色聚焦相关经验 | 研究 Agent 输出契约与经验污染控制 | 已合并；效果尚未量化 |
+| Apple RSI-Inference Bench | 2026-12-21 增加 Leaderboard 页面；README 描述 37 项任务，H100/B200、vLLM/SGLang | 评测任务与排行榜可用于比较 Agent | NVIDIA GPU 评测范围；不能外推昇腾 |
+| vLLM-Ascend | v0.35.0rc1 于 2026-12-22 发布；12-25 主线修复 AscendStore/KV Pool 长 Prefill 抢占 | 候选应覆盖 KV Block 生命周期、保存引用、抢占和 Graph 对可用 KV 容量的影响 | RC 与主线修复分开记录 |
+| TileLang | v0.1.16 正式版含 Ascend 950 PTO backend | 950 算子候选可研究 PTO/VMI/AIV 执行模型和片上布局 | Release 说明；需按芯片和工具链复现 |
+| TileLang-Ascend | 最新可核验 Release 仍为 v0.1.2.000-release；AI Core 异常 dump 要求 CANN 9.3.0+ | 增强失败诊断与 Kernel 输入留存 | 独立项目/版本线，不等同上游 PTO |
+| CANN Ops / CATLASS | 上游主入口应指向 GitCode 的 cann/ops-nn、cann/ops-transformer、cann/catlass；错误 GitHub 猜测路径返回 404 | 以真实仓库、芯片专属 Ops 包和实际版本为准 | GitCode 上游；本轮未确认对应 GitHub Release |
+| flash-linear-attention-npu | README 描述 A2/A3/A5 SoC 路径、KDA/GDN 算子及 CANN 依赖 | 新增线性注意力候选库和正确性基线 | 项目 README 声明；逐芯片验证仍需执行 |
+| Foretoken | 仓库存在，Apache-2.0；定位为 vLLM/SGLang 集群编排、部署、评测、Profile 与 Agent RSI | 观察 Serving Cluster 层闭环如何与 Engine/Kernel RSI 衔接 | 仓库元数据最后推送 2026-11-25；未发现原生昇腾支持证据 |
+
+**优先级建议：** RedRSI-Serve 仍为 P0；InferRSI 的实验治理能力足以维持 P1，并作为 P0 级机制对照深入跟踪；ARSI、Apple Benchmark 维持 P2。Foretoken 与 flash-linear-attention-npu 是观察项，不替代 RSI 核心框架。
+
+### 10.3 昇腾 A2 / A3 / 910 / 950 与 CANN 边界
+
+| 目标 | 本轮可引用的公开证据 | RSI 实验必须固定的变量 |
+|---|---|---|
+| A2 / 910B 产品线 | vLLM-Ascend v0.34.0 RC 的 DeepSeek-V4.1-Flash 支持范围列出 A2；InferRSI v0.4.17 增加 Ascend Frozen Original Kernel Compare | 产品 SKU、CANN/HDK、芯片专属 Ops 包、torch_npu、Triton Ascend、量化格式 |
+| A3 / 910_93 产品线 | v0.34.0 RC 列出 A3；主线 #27605 的 KV Pool 问题给出 A3 环境复现 | SoC 名称、驱动/固件、KV Pool/Mooncake 组合、并行配置 |
+| 经典 Ascend 910 | 本轮没有找到足以证明其与 910B/A2 或 910_93/A3 等价的支持矩阵证据 | 不得将“910”笼统等同 A2/A3；单独核验具体产品和官方矩阵 |
+| Ascend 950 / 950DT / 950PR | TileLang v0.1.16 PTO backend 明确指向 Ascend 950；vLLM-Ascend v0.35.0rc1 模型支持重点为 950DT | 950 子型号、PTO/CANN Ops/编译器版本、模型与算子组合 |
+| CANN Ops | 官方上游包括 GitCode 的 cann/ops-nn、cann/ops-transformer；CATLASS 使用 cann/catlass | Toolkit、芯片专属 Ops 包、算子仓 Commit、编译器、运行时和驱动一并记录 |
+
+不能把某个模型在某个产品上的支持声明解释为该产品上的所有算子、量化、并行和 KV 功能均可用。版本化支持矩阵和模型部署指南才是准入依据。
+
+### 10.4 新增观察项目
+
+**flash-linear-attention-npu**（[GitHub](https://github.com/flashserve/flash-linear-attention-npu)）提供 Ascend 线性注意力 Kernel。README 列出 A2=ascend910b、A3=ascend910_93、A5=ascend950 的 SoC 选择，并描述 KDA 正反向与 GDN 融合实现。其运行与编译最低 CANN 版本有区分，不能只按一个版本号判断可用性。建议固定模型和序列长度，完成数值对照、算子级 Profile、服务级 TPOT/吞吐复测，再判断是否形成可复用优化经验。
+
+**Foretoken**（[GitHub](https://github.com/shiweijiezero/foretoken)）是 RSI-friendly 推理集群编排项目，README 声明围绕 vLLM/SGLang 提供实例路由、自动扩缩容、部署、评测和 Profile，仓库许可证为 Apache-2.0。其最后推送时间为 2026-11-25；本轮未将其视为近期高活跃项目，也未发现可据以声称原生昇腾支持的证据。适合作为 Serving Cluster / Orchestration 层观察对象。
+
+### 10.5 本轮建议增加的工程验证
+
+1. **InferRSI 候选门禁复现：** 使用 v0.4.17 多阶段筛查，在同一冻结任务上比较筛查前后误收率；分别记录编译通过、算子正确、模型质量和服务性能，筛查通过不等于优化成功。
+2. **Ascend 原始 Kernel 对照：** 利用 Frozen Original Kernel Compare，在 A2、A3、950 各选一个固定算子任务；记录原始算子仓 Commit、CANN Ops 包、SoC、shape/dtype 和误差分布。
+3. **KV Pool / AscendStore 回归：** 复现 vLLM-Ascend #27605 的请求引用与多保存引用组合，验证仅当保存完成后确实能释放 Block 才推迟抢占；进一步测长 Prefill 端到端超时、P95/P99 和可用 KV Block。
+4. **950 PTO 候选路径：** 将 TileLang v0.1.16 PTO 与现有 950 算子对照，分别测编译时间、Kernel 正确性、单算子性能和端到端收益；不要把 PTO 上游支持等同 vLLM-Ascend 已集成。
+5. **线性注意力算子：** 以 flash-linear-attention-npu 的 KDA/GDN 为候选，做算子正确性、长序列稳定性和真实模型服务验证。
+6. **跨层 RSI：** 将 Foretoken 的集群级调度/实例管理与 RedRSI-Serve 的 Engine/Kernel 优化分层比较，避免把请求路由收益误归因为 Kernel 加速。
+
+### 10.6 本轮一手来源
+
+- [RedRSI-Serve commit 3fe886c（2026-12-22）](https://github.com/redai-studio/RedRSI-Serve/commit/3fe886c99e183d4bc37497876c088717d0f8f9e3)
+- [InferRSI v0.4.17 Release（2026-12-23，Pre-release）](https://github.com/InferMatrixLab/InferRSI/releases/tag/v0.4.17)
+- [ARSI commit 791be8e（2026-12-24）](https://github.com/ARSI-LAB/ARSI/commit/791be8e7fb9c537e9bf19796a1db289028b24141)
+- [Apple RSI-Inference Bench leaderboard commit（2026-12-21）](https://github.com/apple-aiml-research/ml-rsi-inference-bench/commit/1f2cabe7932dbe54725518496e18d18d36005a70)
+- [vLLM-Ascend releases](https://github.com/vllm-project/vllm-ascend/releases)
+- [vLLM-Ascend PR #27605：AscendStore/KV Pool 抢占修复](https://github.com/vllm-project/vllm-ascend/pull/27605)
+- [vLLM-Ascend KV Pool / AscendStore HDK 与 CANN 兼容说明](https://github.com/vllm-project/vllm-ascend/blob/main/docs/source/user_guide/feature_guide/kv_cache_pool_ascend_store.md)
+- [TileLang v0.1.16 Release](https://github.com/tile-ai/tilelang/releases/tag/v0.1.16)
+- [TileLang-Ascend releases](https://github.com/tile-ai/tilelang-ascend/releases)
+- [CANN CATLASS 上游地址与 msOpProf 使用说明](https://github.com/Ascend/msopprof/blob/master/docs/zh/user_guide/msopprof_usage.md)
+- [CANN Ops / CATLASS 第三方来源及许可证记录](https://github.com/Ascend/MindIE-SD/blob/dev/THIRD_PARTY_LICENSES.txt)
+- [flash-linear-attention-npu README](https://github.com/flashserve/flash-linear-attention-npu)
+- [Foretoken README 与 Apache-2.0 项目声明](https://github.com/shiweijiezero/foretoken)
+
