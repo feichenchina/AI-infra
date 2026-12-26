@@ -12,6 +12,12 @@
 
 ---
 
+## 专题导航
+
+- [NVMe → HBM 数据通路：SQ/CQ、DMA、SM 搬运与 Attention](nvme-hbm-data-path.md) —— 底层传输模式、KV 生命周期、源码与优化验证（2026-12-26）。
+
+---
+
 ## 一、先给结论：三者不是同一层面的技术
 
 理解 MFlashKV，必须把 **MSA2、两层前瞻和 MFlashKV** 拆成三个层次：
