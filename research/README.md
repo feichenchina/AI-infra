@@ -6,4 +6,4 @@
 
 ## 专题索引
 
-- [RSI 专项研究：让推理系统具备可验证的自我改进能力](infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为 P0 核心案例，结合 InferRSI、ARSI、Apple Benchmark 分析 RSI 工作流与实验验证；持续跟踪 NVIDIA / 昇腾推理引擎和算子后端。2026-12-25 更新 InferRSI v0.4.17 候选筛查与 Ascend Frozen Kernel Compare、RedRSI-Serve v1.2 Day-0 预集成、ARSI Memory 结构化、vLLM-Ascend KV Pool/AscendStore 修复、TileLang 950 PTO 与 flash-linear-attention-npu。
+- [RSI 专项研究：让推理系统具备可验证的自我改进能力](infra-rsi-inference-optimization.md)：以 RedRSI-Serve 为 P0 核心案例，结合 InferRSI、ARSI、Apple Benchmark 分析 RSI 工作流与实验验证；持续跟踪 NVIDIA / 昇腾推理引擎和算子后端。2026-12-26 更新 vLLM-Ascend v0.35.0rc1 与 v0.30.0.post2 兼容边界、KV Pool slot 生命周期和 external KV load 回归任务、A2/A3/950 CANN 9.3.0 镜像矩阵，以及 TileLang 950 PTO / TileLang-Ascend AI Core dump。
