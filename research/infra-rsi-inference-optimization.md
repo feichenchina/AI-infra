@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-25  
+> **研究日期：** 2026-12-26  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -660,3 +660,81 @@ rsi-experiment/
 - [flash-linear-attention-npu README](https://github.com/flashserve/flash-linear-attention-npu)
 - [Foretoken README 与 Apache-2.0 项目声明](https://github.com/shiweijiezero/foretoken)
 
+
+---
+
+## 2026-12-26 跟踪更新：vLLM-Ascend RC、KV Pool 正确性与 950 PTO
+
+> **分析日期：** 2026-12-26  
+> **证据边界：** 本节依据项目官方 Release、官方文档和仓库材料；本轮未执行真实 A2/A3/950 设备测试。版本兼容声明不等于本地部署验证。
+
+### 本轮结论
+
+本轮最有实质意义的变化集中在 vLLM-Ascend 运行时与 KV 生命周期正确性，而不是 RSI 核心框架排名变化：
+
+1. vLLM-Ascend 已发布 v0.35.0rc1（2026-12-22），验证栈推进到上游 vLLM 0.35.0、CANN 9.3.0、PyTorch 2.13.0 / torch_npu 2.13.0 开发构建。该版本是预发布候选，不应作为稳定生产基线。
+2. v0.30.0.post2（2026-12-08）是可确认的稳定 post-release：A2/A3/310P/A5 镜像使用 CANN 9.2.1；A5 UBX/PCIe 镜像另有平台专属构建时间戳和 Ops 包差异。该版本修复滑动窗口模型在 chunked prefill 下的 KV Pool slot 发布问题，并修正 bulk save 源块生命周期。
+3. v0.34.0rc1 反馈材料列出 A2/A3 GQA INT8 KV Cache、950 HIF8 C8 KV Cache、原生 block-wise FP8，以及 RecoverSSM speculative decoding 等候选能力。它们是具体版本/硬件组合的功能声明，不可泛化到所有型号。
+4. TileLang 上游 v0.1.16 已列出 Ascend 950 PTO、VMI、AIV 独立执行和片上存储布局能力；TileLang-Ascend 独立发布线可见最新 tag 为 v0.1.2.000-release，新增 AI Core 异常 dump 要求 CANN 9.3.0+。两个项目版本不可互换。
+
+### 版本与硬件兼容性核对
+
+| 项目 / 版本 | 官方材料可确认的组合 | 对 RSI 的意义 | 证据边界 |
+|---|---|---|---|
+| vLLM-Ascend v0.35.0rc1（12-22） | 上游 vLLM 0.35.0；CANN 9.3.0；PyTorch 2.13.0；torch_npu 2.13.0.post1 开发构建；面向 950DT 的模型驱动优化 | 将候选搜索扩展到新模型路径、KV Cache、稀疏注意力和新运行时组合 | RC；按 Release 对应硬件和模型指南核验，非稳定版 |
+| vLLM-Ascend v0.30.0.post2（12-08） | vLLM 0.30.0；CANN 9.2.1；torch_npu 2.10.0.post7；Triton Ascend 3.6.0.post2；A2/A3/310P/A5 镜像，A5 另有平台专属 CANN 镜像 | 可作为与 RC 分离的稳定比较基线；KV Pool 修复适合作为 RSI 回归任务 | 镜像与平台专属 Ops 包不能仅凭主版本号视为完全相同 |
+| vLLM-Ascend v0.34.0rc1 反馈材料 | A2/A3 GQA INT8 KV Cache；950 HIF8 C8 KV Cache、native block-wise FP8；CANN 9.3.0 开发栈 | 适合建立按芯片/精度/Cache 格式划分的候选矩阵 | Release feedback / RC 证据；须以最终 tag、release notes 和设备测试确认 |
+| TileLang v0.1.16（11-27） | Ascend 950 PTO backend、target=pto、VMI、AIV、SS storage、精确片上 buffer placement | 为 950 Kernel Agent 提供更明确的生成和调优目标 | 上游项目发布说明；不代表 A2/A3 支持同一 PTO 路径 |
+| TileLang-Ascend v0.1.2.000-release | AI Core 异常 dump；要求 CANN 9.3.0+ | 为 Kernel 候选失败提供设备侧输入证据，改善失败归因 | 独立发布线；不能与 TileLang 上游版本混用 |
+
+官方安装指南列出 A2、A3、310P、950DT 的 CANN 9.3.0 容器镜像标签。镜像包含对应目标硬件的 Toolkit、算子包和 NNAL；部署记录应保留完整镜像 tag，而不是只记录 CANN 9.3.0。本轮来源没有证明经典 Ascend 910、910B、910C 与 A2/A3 的兼容性完全等价，必须按产品型号和 SoC 分开验证。
+
+### 新增 RSI 回归任务：KV Pool 生命周期与外部 KV 同步加载
+
+v0.30.0.post2 官方 Release Notes 明确记录两类修复：
+
+- 滑动窗口模型在 chunked prefill 期间，不再以历史 key 发布已释放的滑动窗口 slot；bulk save 的源 block 保持存活，直到所有 worker 完成读取。
+- balance / dyntra load-balancing scheduler 传播 has_sync_kv_loads，避免 layerwise loading 场景下同步 external KV load 被推迟到 forward 之后。
+
+建议把它们转化为确定性 RSI Benchmark：
+
+1. 固定滑动窗口长度、chunk size、并发请求与 KV Pool 容量，构造 slot 释放后立即复用的压力序列。
+2. 并发执行 bulk save 与 worker read，检查引用计数、释放时机和历史 key 是否可见。
+3. 在 balance / dyntra 调度器下启用 layerwise external KV loading，记录 load 完成时刻与 forward 开始时刻。
+4. 除功能正确性外，测量抢占次数、KV block 重用率、保存等待时间、TPOT/P99 和服务错误率。
+5. 将固定种子、请求轨迹、日志和失败 trace 纳入回归集；候选优化必须在干净进程中独立复测。
+
+以上是从官方修复行为推导出的测试设计，不是本轮已经执行的实测结果。
+
+### 对项目优先级的影响
+
+| 项目 | 本轮判断 | 调整 |
+|---|---|---|
+| RedRSI-Serve | 仍是多 Agent + Hot-Swap Serving Runtime 的核心研究对象 | P0 不变 |
+| InferRSI | 仍是冻结实验协议、候选验证和独立复测的重要参照 | P1 不变 |
+| ARSI | 仍适合作为 Policy / Plugin / Memory 抽象参考 | P2 不变 |
+| Apple RSI-Inference Bench | 仍是长周期工程任务评测参考；当前公开任务主要基于 NVIDIA H100/B200 | P2 不变 |
+| vLLM-Ascend | 本轮最重要的后端变化源；应把 KV 生命周期、外部 KV 同步加载和版本矩阵加入任务集 | 后端验证重点，不等同于 RSI 框架 |
+| TileLang / TileLang-Ascend | 950 PTO 与 AI Core dump 增强 Kernel Agent 的候选生成和失败诊断能力 | 算子后端重点跟踪 |
+
+本轮没有找到足以改变 RedRSI-Serve、InferRSI、ARSI、Apple Benchmark 核心排序的新 RSI 框架，也没有将单一设备性能数据外推为跨硬件结论。
+
+### 更新后的落地建议
+
+- **基线分层：** 同时维护稳定基线（如 v0.30.0.post2 对应镜像）和实验候选基线（v0.35.0rc1），不得将两者结果直接混算。
+- **硬件矩阵：** 至少区分 A2、A3、950DT；记录完整 CANN 镜像 tag、Ops 包、torch_npu、Triton Ascend、vLLM 与 vLLM-Ascend commit。经典 910 / 910B / 910C 需独立确认，不从产品系列名称推断兼容。
+- **RSI 候选类型：** 增加 KV slot 生命周期、KV Pool 引用计数、external KV load 调度、GQA INT8 / HIF8 Cache、PTO Kernel 生成与 AI Core dump 诊断等任务类别。
+- **验收协议：** 将功能正确性、数值保真、性能、长稳和回滚分开门禁；KV 生命周期类问题加入并发/时序压力测试，不能只跑静态单请求。
+- **版本复现：** RC 只进入隔离实验环境；升级前用固定工作负载比较稳定版与 RC，保留原始 trace 和镜像 digest。
+
+### 本轮一手来源
+
+- [vLLM-Ascend Releases：v0.35.0rc1（2026-12-22）及历史版本](https://github.com/vllm-project/vllm-ascend/releases)
+- [vLLM-Ascend v0.30.0.post2 Release Notes（2026-12-08）](https://docs.vllm.ai/projects/ascend/en/v0.30.0/user_guide/release_notes.html)
+- [vLLM-Ascend 官方安装指南：CANN 9.3.0 平台镜像矩阵](https://docs.vllm.ai/projects/ascend/en/main/getting_started/installation.html)
+- [vLLM-Ascend v0.34.0 Release Feedback：A2/A3 与 950 KV Cache / FP8 能力](https://github.com/vllm-project/vllm-ascend/issues/26812)
+- [TileLang v0.1.16 Releases：Ascend 950 PTO / VMI](https://github.com/tile-ai/tilelang/releases/tag/v0.1.16)
+- [TileLang-Ascend Releases：v0.1.2.000-release](https://github.com/tile-ai/tilelang-ascend/releases/tag/v0.1.2.000-release)
+- [CATLASS v2.2.0 官方发布说明（2026-10-30）](https://www.hiascend.com/activities/dynamic-news/815)
+- [RedRSI-Serve 官方仓库](https://github.com/redai-studio/RedRSI-Serve)
+- [Apple RSI-Inference Bench 官方仓库与 License](https://github.com/apple-aiml-research/ml-rsi-inference-bench)
