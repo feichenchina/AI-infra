@@ -72,7 +72,10 @@ A diagram is a core teaching tool, not decoration. The goal is to make the reade
 - For sequence/timing diagrams, use lanes for participants, align events by time, distinguish request/data/completion signals, and show where waiting or overlap occurs.
 - For memory/data movement diagrams, explicitly identify source address, temporary buffer, destination address, who performs each transfer, and which hardware/resource is responsible.
 - For comparisons, use aligned panels with the same scale and visual grammar; make the changed dimension obvious.
-- A figure should remain understandable when viewed at normal desktop width. If labels require zooming to read, simplify or split it.
+- A figure should remain understandable when viewed at normal desktop width. If labels require zooming to read, simplify or split it. For SVGs targeted at GitHub's article column, prefer a viewBox around 800–900 units wide, with ordinary labels around 18–22 units, and check the rendered image at roughly 820 px without zoom.
+- For a protocol lifecycle with repeated interactions, prefer fixed participant lanes rather than a chain of unrelated boxes. Draw each transaction directly from its real initiator to its target; do not imply a queue or buffer initiates a register write. Where arrows show payload direction instead of request direction, distinguish them visibly.
+- Separate initialization/address mapping from runtime I/O, and show alternative modes in aligned panels. Use the same actors, colors and geometry for equal mechanisms; highlight only the changed path.
+- Before committing, actually render each diagram at article width and inspect it for labels touching edges or crossing arrows, unambiguous ownership and direction, adequate whitespace, and correct step ordering. If a figure is visually confusing, redesign it instead of adding more prose or decorative boxes.
 
 ### Quality and verification
 - Place each figure next to the explanation it teaches. Add a one-sentence caption that explains what to notice, not merely what the image depicts.
