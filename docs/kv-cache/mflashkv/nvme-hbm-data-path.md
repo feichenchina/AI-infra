@@ -8,11 +8,11 @@ MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并�
 
 *模式 A 的 SSD DMA 目标是 Host DRAM；模式 B 是 GPU HBM 暂存区；模式 C 先落到远端暂存区，再由计算侧通过 RoCE 拉取。*
 
-| 模式 | SSD 读出的第一落点 | 后续搬运 | 主要特点 |
-|---|---|---|---|
-| **A. 本地 DRAM Staging** | 本机 Host DRAM Slot | GPU 从 DRAM 读取，经 SM 搬到最终 HBM 页 | 兼容性较好；多一次 Host→GPU 搬运 |
-| **B. 本地 HBM Staging** | 本机 GPU HBM Slot | GPU 再把暂存页搬到最终 HBM 页 | SSD Peer DMA 绕过 Host DRAM；仍有 staging copy |
-| **C. 远端 RoCE** | SSD 所在节点的 DRAM，或支持时的远端 HBM | 计算节点通过 RDMA Read 拉到本地 GPU HBM | 跨节点传输；SSD 不直接跨网络写计算 GPU |
+| 模式 | SSD 读出的第一落点 | 后续搬运 | 必须满足的硬件 / 软件约束 | 主要特点 |
+|---|---|---|---|---|
+| **A. 本地 DRAM Staging** | 本机 Host DRAM Slot | GPU 从 DRAM 读取，经 SM 搬到最终 HBM 页 | **硬件：**NVIDIA Ampere（SM80）或更新 GPU；本地 PCIe NVMe；GPU 能访问 SSD Doorbell。**软件：**x86-64 Linux；CUDA Toolkit ≥ 12.2；C++17；SSD Host 的 Linux Kernel Build Tree / Headers 必须与正在运行的 Kernel 匹配；系统页大小必须为 4096 B。**Kernel 版本：**Exclusive 模式没有统一的 5.10/5.15 最低版本声明，不能误写成固定门槛。 | 兼容性较好；多一次 Host→GPU 搬运 |
+| **B. 本地 HBM Staging** | 本机 GPU HBM Slot | GPU 再把暂存页搬到最终 HBM 页 | **在 A 的全部要求上增加：**GPU 驱动支持导出 DMA-BUF；SSD Host Target 能导入 DMA-BUF 并建立 SSD DMA 映射；SSD、GPU 与 PCIe Root / Switch 拓扑必须实际支持 Peer-to-Peer DMA（P2P），并正确配置 IOMMU / ACS。需要构建 CUDA HBM Target（`make target-hbm`），加载时设置 `hbm=1`，并运行 HBM helper 分配/导出对应 GPU 内存。**不是只要 GPU 有 HBM 就能用。** | SSD Peer DMA 绕过 Host DRAM；仍有 staging copy；受 PCIe 拓扑和 DMA-BUF 驱动能力限制 |
+| **C. 远端 RoCE** | SSD 所在节点的 DRAM（默认）；配置 HBM Target 时可落到远端 HBM | 计算节点通过 RDMA Read 拉到本地 GPU HBM | **硬件：**两端具备 RoCEv2 网络；SSD Host 需受支持的 RDMA NIC（当前 CUDA 路径为 mlx5）；Initiator GPU 为 Ampere 或更新；NIC 必须受 DOCA GPUNetIO Verbs 支持。**软件：**x86-64 Linux；CUDA Toolkit ≥ 12.2；DOCA 3.4；libibverbs / libmlx5 开发包；GPU Buffer 注册所需 GPUDirect RDMA Peer-Memory 支持。SSD Host 的 Target Kernel Module 还需匹配运行 Kernel 的 Build Tree / Headers，并使用 OFED Headers（默认）或匹配的 Kernel RDMA Headers。**Kernel 版本：**官方 CUDA RoCE 构建要求未给出统一最低版本。若远端 Target 选 HBM，还需满足 B 中的 DMA-BUF / P2P 条件。 | 跨节点传输；SSD 不直接跨网络写计算 GPU；额外受网络、RDMA 注册和远端 Target 约束 |
 
 > 模式 A/B 是 CUDA Local 的两种本地暂存路径；模式 C 是远端 RoCE 路径。HIP、MUSA 是不同加速器后端的实现，Ascend 950 UDMA 是另一种设备侧传输后端，不应把它们误当成上述三种模式的同一分类维度。
 
