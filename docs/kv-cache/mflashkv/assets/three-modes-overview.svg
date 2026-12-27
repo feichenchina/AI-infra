@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="t d">
+<title id="t">MFlashKV 三种数据传输模式总览</title><desc id="d">模式 A 本地 SSD 经 Host DRAM staging 再由 GPU 搬入最终 HBM；模式 B 本地 SSD 通过 Peer DMA 写入 GPU HBM staging 再搬入最终 HBM；模式 C 远端 SSD 写入远端 staging，计算节点通过 RoCE RDMA Read 拉入本地 HBM。</desc>
+<defs>
+<marker id="a" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#52627A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+<style>
+.t{font:700 28px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}.s{font:500 16px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}.tag{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;letter-spacing:1px}.h{font:700 18px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}.p{font:500 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}.ar{font:600 13px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+</style></defs>
+<rect width="1440" height="760" rx="24" fill="#F7F9FC"/>
+<text x="60" y="58" class="t">MFlashKV 的三种数据传输模式</text><text x="60" y="88" class="s">三种模式的区别，不在 KV 最终存放在哪里——最终都要进入 Serving GPU HBM；区别在 SSD DMA 的第一落点，以及跨节点时由谁搬运。</text>
+<!-- A -->
+<rect x="48" y="124" width="1344" height="178" rx="18" fill="#FFFFFF" stroke="#D8CCFF" stroke-width="1.5"/>
+<rect x="48" y="124" width="12" height="178" rx="6" fill="#7657C5"/>
+<text x="78" y="158" class="tag" fill="#7657C5">MODE A · LOCAL SSD / DRAM STAGING</text>
+<text x="78" y="187" class="h">本地 SSD + 主机 DRAM 暂存</text>
+<g><rect x="80" y="211" width="170" height="58" rx="11" fill="#F0EBFF" stroke="#D8CCFF"/><text x="165" y="236" text-anchor="middle" class="h">本地 NVMe</text><text x="165" y="256" text-anchor="middle" class="p">NAND + Controller</text>
+<rect x="380" y="211" width="190" height="58" rx="11" fill="#FFF5E8" stroke="#F0D6A8"/><text x="475" y="236" text-anchor="middle" class="h">Host DRAM Slot</text><text x="475" y="256" text-anchor="middle" class="p">SSD DMA 目标</text>
+<rect x="730" y="211" width="190" height="58" rx="11" fill="#EAF2FF" stroke="#C9DAFF"/><text x="825" y="236" text-anchor="middle" class="h">GPU SM Copy</text><text x="825" y="256" text-anchor="middle" class="p">Shared Memory 暂存</text>
+<rect x="1080" y="211" width="230" height="58" rx="11" fill="#E9F7F0" stroke="#BCE5CF"/><text x="1195" y="236" text-anchor="middle" class="h">Serving GPU HBM</text><text x="1195" y="256" text-anchor="middle" class="p">最终 KV Cache 页</text>
+<path d="M250 240H370M570 240H720M920 240H1070" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+<text x="310" y="226" text-anchor="middle" class="ar">PCIe DMA</text><text x="645" y="226" text-anchor="middle" class="ar">GPU Load</text><text x="995" y="226" text-anchor="middle" class="ar">GPU Store</text></g>
+<text x="78" y="288" class="p">关键：SQ/CQ 驱动 NVMe 读请求；CQ 确认 Slot 可用后，GPU 才将 Slot 内容搬入最终 HBM 页。</text>
+<!-- B -->
+<rect x="48" y="320" width="1344" height="178" rx="18" fill="#FFFFFF" stroke="#AFC8F7" stroke-width="1.5"/>
+<rect x="48" y="320" width="12" height="178" rx="6" fill="#4777C8"/>
+<text x="78" y="354" class="tag" fill="#3566B8">MODE B · LOCAL SSD / HBM STAGING / PEER DMA</text>
+<text x="78" y="383" class="h">本地 SSD + GPU HBM 暂存</text>
+<rect x="80" y="407" width="190" height="58" rx="11" fill="#F0EBFF" stroke="#D8CCFF"/><text x="175" y="432" text-anchor="middle" class="h">本地 NVMe</text><text x="175" y="452" text-anchor="middle" class="p">NAND + Controller</text>
+<rect x="500" y="407" width="230" height="58" rx="11" fill="#EAF2FF" stroke="#C9DAFF"/><text x="615" y="432" text-anchor="middle" class="h">GPU HBM Staging</text><text x="615" y="452" text-anchor="middle" class="p">SSD Peer DMA 目标</text>
+<rect x="1080" y="407" width="230" height="58" rx="11" fill="#E9F7F0" stroke="#BCE5CF"/><text x="1195" y="432" text-anchor="middle" class="h">Serving GPU HBM</text><text x="1195" y="452" text-anchor="middle" class="p">最终 KV Cache 页</text>
+<path d="M270 436H490M730 436H1070" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#a)"/><text x="380" y="422" text-anchor="middle" class="ar">PCIe Peer DMA</text><text x="900" y="422" text-anchor="middle" class="ar">GPU SM Copy</text>
+<text x="78" y="484" class="p">关键：SSD DMA 直接落到 GPU HBM 暂存区，绕过 Host DRAM；暂存区与最终 KV 页仍是两个地址。</text>
+<!-- C -->
+<rect x="48" y="516" width="1344" height="178" rx="18" fill="#FFFFFF" stroke="#BCE5CF" stroke-width="1.5"/>
+<rect x="48" y="516" width="12" height="178" rx="6" fill="#16845B"/>
+<text x="78" y="550" class="tag" fill="#16845B">MODE C · REMOTE SSD / ROCE</text>
+<text x="78" y="579" class="h">远端 SSD + RoCE 远程读取</text>
+<rect x="80" y="603" width="180" height="58" rx="11" fill="#F0EBFF" stroke="#D8CCFF"/><text x="170" y="628" text-anchor="middle" class="h">远端 NVMe</text><text x="170" y="648" text-anchor="middle" class="p">SSD Controller</text>
+<rect x="390" y="603" width="210" height="58" rx="11" fill="#FFF5E8" stroke="#F0D6A8"/><text x="495" y="628" text-anchor="middle" class="h">远端 Staging</text><text x="495" y="648" text-anchor="middle" class="p">DRAM / 可选 HBM</text>
+<rect x="760" y="603" width="190" height="58" rx="11" fill="#EAF2FF" stroke="#C9DAFF"/><text x="855" y="628" text-anchor="middle" class="h">RoCE / RDMA</text><text x="855" y="648" text-anchor="middle" class="p">本地端发起 Read</text>
+<rect x="1080" y="603" width="230" height="58" rx="11" fill="#E9F7F0" stroke="#BCE5CF"/><text x="1195" y="628" text-anchor="middle" class="h">Serving GPU HBM</text><text x="1195" y="648" text-anchor="middle" class="p">最终 KV Cache 页</text>
+<path d="M260 632H380M600 632H750M950 632H1070" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#a)"/><text x="320" y="618" text-anchor="middle" class="ar">SSD DMA</text><text x="675" y="618" text-anchor="middle" class="ar">RDMA Read</text><text x="1010" y="618" text-anchor="middle" class="ar">本地落地</text>
+<text x="78" y="680" class="p">关键：SSD 不跨网络直写计算 GPU；远端先完成 SSD 读取，计算侧再通过 RDMA Read 拉取 payload。</text>
+<text x="1360" y="735" text-anchor="end" font-family="Inter,'Noto Sans SC','Microsoft YaHei',sans-serif" font-size="12" fill="#7A8798">逻辑路径示意 · 不代表物理 PCIe / NUMA 拓扑</text>
+</svg>
