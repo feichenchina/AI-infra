@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="580" viewBox="0 0 1440 580" role="img" aria-labelledby="t d">
+<title id="t">MFlashKV：SQ、CQ 与 KV Payload</title><desc id="d">NVMe 队列只传命令与完成状态，KV 数据通过独立 DMA 缓冲区传输。</desc>
+<defs>
+ <marker id="arr" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#52627A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <marker id="grn" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#16845B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#24364B" flood-opacity=".09"/></filter>
+ <style>
+ .title{font:700 27px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .sub{font:500 16px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .tag{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;letter-spacing:1px}
+ .h{font:700 20px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .p{font:500 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .small{font:600 13px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .white{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#fff}
+ .call{font:600 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#344563}
+ </style></defs><rect width="1440" height="580" rx="24" fill="#F7F9FC"/><text x="64" y="62" class="title">SQ、CQ 与 KV Payload：三条不同的路径</text><text x="64" y="92" class="sub">队列传递“做什么”和“做完没有”；真正的 KV 字节走独立的 DMA Buffer。</text>
+<rect x="54" y="126" width="1332" height="300" rx="18" fill="#fff" stroke="#DCE4EF"/>
+<text x="82" y="162" class="tag" fill="#3566B8">CONTROL PLANE · 命令与完成状态</text>
+<g filter="url(#sh)"><rect x="90" y="190" width="260" height="110" rx="16" fill="#EEF4FF" stroke="#C9DAFF" stroke-width="1.5"/></g><text x="112" y="229" class="h">GPU I/O Kernel</text><text x="112" y="265" class="p">构造 Read 命令</text><text x="112" y="290" class="p">携带 CID = 23</text>
+<g filter="url(#sh)"><rect x="590" y="190" width="260" height="110" rx="16" fill="#F0EBFF" stroke="#D8CCFF" stroke-width="1.5"/></g><text x="612" y="229" class="h">NVMe Controller</text><text x="612" y="265" class="p">读取 SQE 并执行命令</text><text x="612" y="290" class="p">完成后写 CQE</text>
+<g filter="url(#sh)"><rect x="1090" y="190" width="240" height="110" rx="16" fill="#E9F7F0" stroke="#BCE5CF" stroke-width="1.5"/></g><text x="1112" y="229" class="h">GPU I/O Kernel</text><text x="1112" y="265" class="p">轮询 CQE</text><text x="1112" y="290" class="p">校验 CID / Status</text>
+<path d="M350 244H580" fill="none" stroke="#52627A" stroke-width="2.5" marker-end="url(#arr)"/><text x="465" y="228" text-anchor="middle" class="small">① SQE + Doorbell</text>
+<path d="M850 244H1080" fill="none" stroke="#52627A" stroke-width="2.5" marker-end="url(#arr)"/><text x="965" y="228" text-anchor="middle" class="small">③ CQE + Completion</text>
+<rect x="82" y="330" width="1248" height="72" rx="12" fill="#FFF6E8" stroke="#F0D6A8"/>
+<text x="108" y="358" class="tag" fill="#A66A17">DATA PLANE · 4 KiB KV Payload</text>
+<text x="108" y="384" class="p">NAND 读取 B</text>
+<path d="M260 370H1110" stroke="#C17B1B" stroke-width="3" fill="none" marker-end="url(#arr)"/>
+<rect x="460" y="344" width="300" height="48" rx="10" fill="#fff" stroke="#E8C58D"/>
+<text x="610" y="365" text-anchor="middle" class="h" font-size="16">DMA 写入 PRP 指向的 Slot</text><text x="610" y="383" text-anchor="middle" class="small">数据不进入 SQ / CQ</text>
+<text x="64" y="470" class="tag" fill="#16845B">一次 Read 请求的关键顺序</text>
+<circle cx="90" cy="515" r="15" fill="#4777C8"/><text x="90" y="520" text-anchor="middle" class="white">1</text><text x="118" y="520" class="call">GPU 提交 SQE</text>
+<circle cx="390" cy="515" r="15" fill="#A66A17"/><text x="390" y="520" text-anchor="middle" class="white">2</text><text x="418" y="520" class="call">SSD 将 B DMA 到 Slot</text>
+<circle cx="790" cy="515" r="15" fill="#16845B"/><text x="790" y="520" text-anchor="middle" class="white">3</text><text x="818" y="520" class="call">SSD 写 CQE，GPU 校验完成</text></svg>
