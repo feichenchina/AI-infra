@@ -23,7 +23,21 @@ SQ/CQ 保存的是命令描述符和完成状态，不是 4 KiB KV payload。真
 
 ![GPU 通过 SQ Tail Doorbell 通知 NVMe SSD，并由 SSD DMA 搬运 KV Payload](assets/doorbell-control-path.svg)
 
-**从上往下看时序，同一列始终是同一设备。** ① GPU 写 Host DRAM 中的 SQE；② GPU 自己向 SSD BAR0 写 Doorbell（不是 SQ 写 Doorbell）；③ SSD 主动取走命令；④ SSD DMA 写入 Slot 7；⑤–⑥ SSD 写 CQE，GPU 轮询完成状态；⑦ GPU 读取成功请求的 Slot 并写到最终 HBM Page 42；⑧ GPU 更新 CQ Head Doorbell。这里用单页 Read 示意，实际批量请求存在流水和重叠。蓝、紫、红色箭头表示控制访问，橙、绿色箭头表示 KV payload 的移动方向。
+**从上往下看时序，同一列始终是同一设备。**
+
+1. **写入命令：** GPU 写 Host DRAM 中的 SQE。
+2. **通知 SSD：** GPU 自己向 SSD BAR0 写 SQ Tail Doorbell，而不是 SQ 写 Doorbell。
+3. **读取命令：** SSD 主动读取 SQE。
+4. **搬运 KV：** SSD 从 NAND 读取数据，DMA 写入 Host DRAM Slot 7。
+5. **反馈完成：** SSD 写 CQE。
+6. **检查完成：** GPU 轮询 CQ，判断请求是否成功。
+7. **写入最终 HBM：** GPU 从 Slot 7 读取 KV，经 SM 搬运至 HBM Page 42。
+8. **确认消费：** GPU 更新 CQ Head Doorbell。
+
+这里用单页 Read 示意，实际批量请求存在流水和重叠。
+
+- **蓝、紫、红色箭头：** 命令、状态与 MMIO 控制访问。
+- **橙、绿色箭头：** KV payload 的移动方向。
 
 因此，Doorbell 解决的是**通知 SSD“有新命令”**，并不承载 KV 数据。
 
@@ -34,6 +48,19 @@ Doorbell 是 NVMe 控制器 PCIe BAR 所映射的 MMIO（Memory-Mapped I/O）寄
 - **BAR**：PCIe 设备声明自己需要的地址窗口。主机固件/操作系统为它分配 PCIe 地址资源。
 - **MMIO**：CPU 或具备相应设备访问能力的 PCIe 发起端，通过读写设备地址窗口与设备寄存器交互。
 - **Doorbell**：NVMe BAR 寄存器窗口中的特定偏移，写入新的 SQ Tail / CQ Head 值会触发队列状态更新。
+
+### 2.1 这些组件实际位于什么硬件上？
+
+![典型 PCIe 独立 GPU 服务器的 CPU、DDR、Root Complex、Switch、GPU HBM 与 NVMe SSD 连接](assets/doorbell-physical-topology.svg)
+
+图中灰线表示典型物理互连，红线表示 GPU 发起的 MMIO 写事务沿该互连到达 SSD BAR0。
+
+- **CPU → Host DRAM：** 由 CPU 侧内存控制器（IMC）通过 DDR 接口连接。SQ、CQ 和模式 A 的 Slot 位于 Host DRAM。
+- **CPU → GPU / SSD：** 通过 PCIe Root Complex、Root Port 与设备 PCIe 接口连接。图中采用同一 PCIe Switch 的一种典型拓扑。
+- **GPU → HBM：** 通过 GPU 芯片内部的显存控制器及 HBM 接口访问，图中省略 GPU 内部互连细节。
+- **SSD 控制器 → NAND：** 由 SSD 内部 Flash Controller 管理；Doorbell 则是 SSD 控制器的 MMIO 寄存器，不位于 NAND 中。
+
+**CPU 参与初始化、设备配置和地址映射，但不代表 GPU 每次写 Doorbell 必须经过 CPU Core 执行软件。** 同一 Switch 下且平台允许 Peer 路由时，GPU 可以向 SSD 发起 PCIe MMIO 写，不需要 Host DRAM 中转。实际服务器也可能采用直接挂 Root Port、多个 Switch 或其他拓扑，不能把此图当作所有服务器的固定物理走线。
 
 对 GPU 而言，关键不是“能不能访问 CPU 内存”，而是 NVIDIA GPU 和驱动能否把这段 PCIe I/O Memory 映射成 GPU 可用地址，并允许 GPU 发出的 PCIe 事务到达 SSD BAR。
 
@@ -119,7 +146,10 @@ GPU 写 Doorbell 的访问属于 GPU 发起的 PCIe Peer MMIO 事务。事务必
 
 ![A/B 两种模式共享 GPU 到 SSD 的 Doorbell 写入，但 SSD DMA 的目标地址不同](assets/doorbell-mode-ab.svg)
 
-两种模式的红色控制箭头完全相同；橙色数据箭头的终点不同。模式 B 额外要求 SSD 能够对 GPU HBM Slot 发起 Peer DMA，而不是仅仅要求 GPU 能访问一个 SSD 寄存器。
+两种模式的红色控制路径相同，橙色数据路径的终点不同。图中使用相同的 PCIe 拓扑作为对照；不同颜色代表共享物理链路上的不同事务，并非独立线缆。
+
+- **模式 A：** SSD DMA 经 PCIe Switch、Root Complex 和内存控制器写入 Host DRAM Slot。之后 GPU 再通过 PCIe 读取该 Slot，由 SM 将 KV 写到最终 HBM 页。绿色箭头仅表示图中 GPU 内部的最后一段搬运。
+- **模式 B：** SSD 通过 PCIe Peer DMA 写入 GPU HBM Slot，再由 GPU 将 Slot 数据搬到最终 HBM 页。这里省去的只是 payload 在 Host DRAM 的中转以及相应的 Host→GPU 读取，不是 SQ/CQ 或 CPU 初始化。
 
 **结论：模式 A 要求的是 GPU→SSD 的 Doorbell MMIO 访问，不要求 SSD→GPU HBM 的 payload Peer DMA。模式 B 在此基础上，额外要求反方向的 SSD→GPU HBM Peer DMA。两个方向、两个目标、两套映射机制，不能混为一个“P2P 支持”。**
 
