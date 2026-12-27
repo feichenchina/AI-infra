@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="620" viewBox="0 0 1440 620" role="img" aria-labelledby="title desc">
+<title id="title">MFlashKV：NVMe 到 HBM 的 KV 数据路径</title>
+<desc id="desc">NVMe SSD 将 KV 页 DMA 到主机 DRAM 暂存区，GPU 搬运 Kernel 通过 SM 共享内存写入 HBM 缓存页，随后 Attention Kernel 读取 HBM 中的 KV 与 Query 计算；下一轮命中时复用 HBM 缓存。</desc>
+<defs>
+  <marker id="arrow" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#52627A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  <marker id="greenArrow" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1 L10 6 L1 11" fill="none" stroke="#16845B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#24364B" flood-opacity=".10"/></filter>
+  <style>
+    .h{font:700 25px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+    .sub{font:500 16px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+    .k{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;letter-spacing:1px}
+    .nodeTitle{font:700 21px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+    .nodeSub{font:500 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+    .step{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#fff}
+    .arrowText{font:600 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+    .note{font:500 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#344563}
+  </style>
+</defs>
+<rect width="1440" height="620" rx="24" fill="#F7F9FC"/>
+<text x="64" y="62" class="h">一页 KV（B）从 SSD 到 Attention，实际经历了什么？</text>
+<text x="64" y="92" class="sub">先异步搬运并落入可复用的 HBM 地址，再由目标层 Attention 读取；两次经过 SM，发生在不同的执行阶段。</text>
+
+<!-- phase bands -->
+<rect x="54" y="126" width="340" height="338" rx="18" fill="#F0EBFF" stroke="#D8CCFF"/>
+<rect x="414" y="126" width="340" height="338" rx="18" fill="#FFF5E8" stroke="#F3D5A8"/>
+<rect x="774" y="126" width="290" height="338" rx="18" fill="#EAF2FF" stroke="#C9DAFF"/>
+<rect x="1084" y="126" width="302" height="338" rx="18" fill="#E9F7F0" stroke="#BCE5CF"/>
+<text x="76" y="158" class="k" fill="#7052B8">01 · STORAGE</text>
+<text x="436" y="158" class="k" fill="#A66A17">02 · STAGING</text>
+<text x="796" y="158" class="k" fill="#3566B8">03 · CACHE</text>
+<text x="1106" y="158" class="k" fill="#16845B">04 · COMPUTE</text>
+
+<!-- nodes -->
+<g filter="url(#shadow)">
+  <rect x="82" y="206" width="284" height="164" rx="16" fill="#FFFFFF" stroke="#BDAAF5" stroke-width="1.5"/>
+  <rect x="442" y="206" width="284" height="164" rx="16" fill="#FFFFFF" stroke="#E8C58D" stroke-width="1.5"/>
+  <rect x="800" y="206" width="238" height="164" rx="16" fill="#FFFFFF" stroke="#AFC8F7" stroke-width="1.5"/>
+  <rect x="1110" y="206" width="250" height="164" rx="16" fill="#FFFFFF" stroke="#A9DCC0" stroke-width="1.5"/>
+</g>
+<!-- SSD icon -->
+<rect x="108" y="232" width="48" height="48" rx="12" fill="#EEE8FF"/>
+<rect x="119" y="242" width="26" height="28" rx="4" fill="none" stroke="#7657C5" stroke-width="2"/>
+<path d="M124 249h16M124 255h16M124 261h10" stroke="#7657C5" stroke-width="2" stroke-linecap="round"/>
+<text x="172" y="251" class="nodeTitle">NVMe SSD</text>
+<text x="108" y="311" class="nodeSub">NAND 保存历史 KV</text>
+<text x="108" y="336" class="nodeSub">控制器按 LBA 读取 B</text>
+<rect x="108" y="346" width="82" height="8" rx="4" fill="#7657C5" opacity=".18"/>
+
+<!-- DRAM icon -->
+<rect x="468" y="232" width="48" height="48" rx="12" fill="#FFF0D8"/>
+<rect x="478" y="242" width="28" height="27" rx="3" fill="none" stroke="#B87920" stroke-width="2"/>
+<path d="M483 248h18M483 254h18M483 260h18M474 247h4M474 255h4M474 263h4M506 247h4M506 255h4M506 263h4" stroke="#B87920" stroke-width="1.5" stroke-linecap="round"/>
+<text x="530" y="251" class="nodeTitle">Host DRAM</text>
+<text x="468" y="311" class="nodeSub">临时暂存槽 Slot 7</text>
+<text x="468" y="336" class="nodeSub">SSD 控制器 DMA 写入</text>
+<rect x="468" y="346" width="100" height="8" rx="4" fill="#D18A2D" opacity=".25"/>
+
+<!-- HBM icon -->
+<rect x="824" y="232" width="48" height="48" rx="12" fill="#E8F0FF"/>
+<path d="M836 243h24v25h-24zM831 248h5M831 256h5M831 264h5M860 248h5M860 256h5M860 264h5" fill="none" stroke="#4777C8" stroke-width="2" stroke-linecap="round"/>
+<text x="886" y="251" class="nodeTitle">GPU HBM</text>
+<text x="824" y="311" class="nodeSub">模型缓存页 42</text>
+<text x="824" y="336" class="nodeSub">稳定地址，可跨 Kernel 访问</text>
+<rect x="824" y="346" width="92" height="8" rx="4" fill="#4777C8" opacity=".22"/>
+
+<!-- attention icon -->
+<rect x="1134" y="232" width="48" height="48" rx="12" fill="#E2F5EA"/>
+<circle cx="1158" cy="256" r="13" fill="none" stroke="#16845B" stroke-width="2"/>
+<path d="M1149 257c4-8 14-8 18 0M1158 243v26" fill="none" stroke="#16845B" stroke-width="1.8" stroke-linecap="round"/>
+<text x="1196" y="251" class="nodeTitle">Attention</text>
+<text x="1134" y="311" class="nodeSub">新 Query Q 已就绪</text>
+<text x="1134" y="336" class="nodeSub">读取 K / V，完成计算</text>
+<rect x="1134" y="346" width="108" height="8" rx="4" fill="#16845B" opacity=".22"/>
+
+<!-- arrows -->
+<path d="M366 286 H434" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="365" y="183" width="78" height="24" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+<text x="404" y="200" text-anchor="middle" class="arrowText">① PCIe DMA</text>
+<path d="M726 286 H792" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="720" y="183" width="86" height="24" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+<text x="763" y="200" text-anchor="middle" class="arrowText">② GPU Load</text>
+<path d="M1038 286 H1102" stroke="#52627A" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="1028" y="183" width="88" height="24" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+<text x="1072" y="200" text-anchor="middle" class="arrowText">④ HBM Read</text>
+
+<!-- SM staging annotation -->
+<rect x="474" y="390" width="220" height="48" rx="10" fill="#FFF9F0" stroke="#E8C58D"/>
+<text x="584" y="410" text-anchor="middle" class="k" fill="#A66A17">③ SM COPY</text>
+<text x="584" y="428" text-anchor="middle" class="nodeSub">Shared Memory → HBM 页 42</text>
+<path d="M584 370 V388" stroke="#B87920" stroke-width="2" stroke-dasharray="4 4"/>
+
+<rect x="806" y="390" width="226" height="48" rx="10" fill="#F3F7FF" stroke="#AFC8F7"/>
+<text x="919" y="410" text-anchor="middle" class="k" fill="#3566B8">CACHE HANDOFF</text>
+<text x="919" y="428" text-anchor="middle" class="nodeSub">搬运 Kernel 退出，页 42 保留</text>
+<path d="M919 370 V388" stroke="#4777C8" stroke-width="2" stroke-dasharray="4 4"/>
+
+<!-- bottom insight -->
+<rect x="54" y="492" width="1332" height="88" rx="16" fill="#FFFFFF" stroke="#DCE4EF"/>
+<circle cx="91" cy="536" r="17" fill="#16845B"/><path d="M83 536l6 6 11-13" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="124" y="526" class="k" fill="#16845B">关键理解</text>
+<text x="124" y="552" class="note">搬运时只需知道“B 放到哪里”；Attention 必须等目标层的 Q 就绪。两次经过 SM 的时间点不同，因此需要 HBM 作为两个 Kernel 之间可复用的数据交接位置。</text>
+<text x="1348" y="606" text-anchor="end" font-family="Inter,'Noto Sans SC','Microsoft YaHei',sans-serif" font-size="12" fill="#7A8798">示意图 · Slot 7 / Page 42 为示例编号</text>
+</svg>
