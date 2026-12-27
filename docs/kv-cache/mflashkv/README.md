@@ -15,6 +15,7 @@
 ## 专题导航
 
 - [NVMe → HBM 数据通路：三种模式与端到端请求生命周期](nvme-hbm-data-path.md) —— 先总览 DRAM Staging / HBM Staging / RoCE，再沿模式 A 把 SQ、CQ、DMA、SM 搬运和 Attention 串成一条完整请求链路；后续补充源码、平台边界与优化验证（2026-12-27）。
+- [GPU 访问 SSD Doorbell：BAR / MMIO 映射与 PCIe Peer 访问](doorbell-mmio-mapping.md) —— 专门解释 Doorbell 的硬件位置、Target Kernel 与 CUDA 映射过程、PCIe/IOMMU/ACS 条件，以及它和 SSD→GPU HBM Peer DMA 的区别。
 
 ---
 
