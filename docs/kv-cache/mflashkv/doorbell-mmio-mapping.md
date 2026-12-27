@@ -23,7 +23,7 @@ SQ/CQ 保存的是命令描述符和完成状态，不是 4 KiB KV payload。真
 
 ![GPU 通过 SQ Tail Doorbell 通知 NVMe SSD，并由 SSD DMA 搬运 KV Payload](assets/doorbell-control-path.svg)
 
-图中上半部分是**控制路径**：GPU 把 SQE 写入 Submission Queue，再通过 BAR0 的 SQ Tail Doorbell 通知 SSD；下半部分是**数据路径**：SSD 从 NAND 读取 KV，并 DMA 写入 Host DRAM Slot，之后 GPU 再搬到最终 HBM Page。两条路径分开画，是因为 Doorbell 只传递通知，不承载 KV Payload。
+**从上往下看时序，同一列始终是同一设备。** ① GPU 写 Host DRAM 中的 SQE；② GPU 自己向 SSD BAR0 写 Doorbell（不是 SQ 写 Doorbell）；③ SSD 主动取走命令；④ SSD DMA 写入 Slot 7；⑤–⑥ SSD 写 CQE，GPU 轮询完成状态；⑦ GPU 读取成功请求的 Slot 并写到最终 HBM Page 42；⑧ GPU 更新 CQ Head Doorbell。这里用单页 Read 示意，实际批量请求存在流水和重叠。蓝、紫、红色箭头表示控制访问，橙、绿色箭头表示 KV payload 的移动方向。
 
 因此，Doorbell 解决的是**通知 SSD“有新命令”**，并不承载 KV 数据。
 
@@ -40,6 +40,10 @@ Doorbell 是 NVMe 控制器 PCIe BAR 所映射的 MMIO（Memory-Mapped I/O）寄
 ## 3. MFlashKV 源码是怎样打通映射的？
 
 这条链路分成 Target Kernel 和 CUDA Initiator 两端。
+
+![初始化时由 CPU 和驱动建立映射，运行时由 GPU 跨 PCIe 写 SSD Doorbell](assets/doorbell-mmio-setup.svg)
+
+**这不是把 SSD 寄存器复制到 GPU 内存，而是给 GPU 一个指向 SSD MMIO 窗口的可访问地址。** 初始化完成后，每次提交不需要 CPU 代敲 Doorbell。
 
 ### 3.1 Target Kernel：取得并导出 SSD BAR Doorbell 区域
 
@@ -113,17 +117,9 @@ GPU 写 Doorbell 的访问属于 GPU 发起的 PCIe Peer MMIO 事务。事务必
 | 关键机制 | BAR/MMIO 映射、CUDA I/O Memory 注册、Peer MMIO 路由 | GPU DMA-BUF 导出、Target 导入与 DMA 映射、SSD↔GPU P2P DMA |
 | 模式要求 | A、B 本地 CUDA 路径都需要 | B 才需要 |
 
-```text
-模式 A：DRAM Staging
-GPU --MMIO Doorbell--> SSD BAR0       （GPU 通知 SSD）
-SSD --PCIe DMA-------> Host DRAM      （SSD 写入 payload）
-GPU --读取/SM Copy---> GPU HBM        （GPU 搬到最终 KV 页）
+![A/B 两种模式共享 GPU 到 SSD 的 Doorbell 写入，但 SSD DMA 的目标地址不同](assets/doorbell-mode-ab.svg)
 
-模式 B：HBM Staging
-GPU --MMIO Doorbell--> SSD BAR0       （同样需要）
-SSD --Peer DMA-------> GPU HBM Slot   （额外要求 SSD→GPU P2P）
-GPU --SM Copy--------> GPU HBM Page   （搬到最终 KV 页）
-```
+两种模式的红色控制箭头完全相同；橙色数据箭头的终点不同。模式 B 额外要求 SSD 能够对 GPU HBM Slot 发起 Peer DMA，而不是仅仅要求 GPU 能访问一个 SSD 寄存器。
 
 **结论：模式 A 要求的是 GPU→SSD 的 Doorbell MMIO 访问，不要求 SSD→GPU HBM 的 payload Peer DMA。模式 B 在此基础上，额外要求反方向的 SSD→GPU HBM Peer DMA。两个方向、两个目标、两套映射机制，不能混为一个“P2P 支持”。**
 
