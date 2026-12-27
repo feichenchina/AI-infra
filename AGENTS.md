@@ -59,6 +59,8 @@ A diagram is a core teaching tool, not decoration. The goal is to make the reade
 - Use **Mermaid selectively** for small, simple flowcharts, short sequence diagrams, and decision trees where automatic layout remains clear. Do not use Mermaid merely because it is convenient, and do not use it as the default for complex architecture or multi-lane data paths.
 - For editable collaborative diagrams, a source file from draw.io / diagrams.net may be retained alongside the exported SVG. The Markdown page should display the polished SVG, not a raw source file.
 - Do not use ASCII art or a large Mermaid graph as a substitute for a deliberately composed technical illustration.
+- **Never present an architecture, hardware connection, memory path, request lifecycle, or multi-step data flow as an ASCII/text-art block in a finished technical document.** Convert it into a purpose-designed SVG/PNG figure and embed it at the point of explanation. A short numbered prose list may accompany the figure, but must not replace it.
+- When a sentence states a key hardware prerequisite (for example, “GPU must access SSD Doorbell”), link that exact phrase to a focused deep-dive document; the deep-dive itself must also explain the mechanism with a clear figure rather than ASCII arrows.
 
 ### Visual design rules
 - Every diagram must have one clear message and one reading direction. If a diagram tries to explain architecture, timing, memory placement, and performance trade-offs at once, split it into separate figures.
