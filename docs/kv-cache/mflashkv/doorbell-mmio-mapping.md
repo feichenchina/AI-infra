@@ -34,7 +34,7 @@ SQ/CQ 保存的是命令描述符和完成状态，不是 4 KiB KV payload。真
 7. **写入最终 HBM：** GPU 从 Slot 7 读取 KV，经 SM 搬运至 HBM Page 42。
 8. **确认消费：** GPU 更新 CQ Head Doorbell。
 
-这里用单页 Read 示意，实际批量请求存在流水和重叠。
+这里用单页成功 Read 的 Pipelined 路径示意，实际批量请求存在流水和重叠；默认 Fused 策略可在确认 CQ 快照前尝试复制，不能在成功状态与数据可见性满足前消费最终 KV。
 
 - **蓝、紫、红色箭头：** 命令、状态与 MMIO 控制访问。
 - **橙、绿色箭头：** KV payload 的移动方向。
@@ -149,7 +149,7 @@ GPU 写 Doorbell 的访问属于 GPU 发起的 PCIe Peer MMIO 事务。事务必
 两种模式的红色控制路径相同，橙色数据路径的终点不同。图中使用相同的 PCIe 拓扑作为对照；不同颜色代表共享物理链路上的不同事务，并非独立线缆。
 
 - **模式 A：** SSD DMA 经 PCIe Switch、Root Complex 和内存控制器写入 Host DRAM Slot。之后 GPU 再通过 PCIe 读取该 Slot，由 SM 将 KV 写到最终 HBM 页。绿色箭头仅表示图中 GPU 内部的最后一段搬运。
-- **模式 B：** SSD 通过 PCIe Peer DMA 写入 GPU HBM Slot，再由 GPU 将 Slot 数据搬到最终 HBM 页。这里省去的只是 payload 在 Host DRAM 的中转以及相应的 Host→GPU 读取，不是 SQ/CQ 或 CPU 初始化。
+- **模式 B：** SSD 通过 PCIe Peer DMA 写入 GPU HBM Slot，再由 GPU 将 Slot 数据搬到最终 HBM 页。当前 HBM staging 实现将 SQ、CQ 和暂存池一起置于 GPU HBM（见 [`map_staging()`](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/local_host.cc#L96-L136)）。这里省去的是 payload 在 Host DRAM 的中转以及相应的 Host→GPU 读取，不是 SQ/CQ 机制或 CPU 初始化。
 
 **结论：模式 A 要求的是 GPU→SSD 的 Doorbell MMIO 访问，不要求 SSD→GPU HBM 的 payload Peer DMA。模式 B 在此基础上，额外要求反方向的 SSD→GPU HBM Peer DMA。两个方向、两个目标、两套映射机制，不能混为一个“P2P 支持”。**
 
