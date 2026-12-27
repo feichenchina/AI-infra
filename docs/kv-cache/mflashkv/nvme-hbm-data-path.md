@@ -1,166 +1,163 @@
-# MFlashKV 怎么把 KV 从 NVMe 搬到 HBM？为什么中间要经过 SM？
+# MFlashKV 的三种数据传输模式：从 NVMe 请求到 GPU Attention
 
-先看 NVIDIA 单机默认读路径。把最后一步 Attention 也画进去，就能看出最值得追问的地方。
+MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并把 4 KiB 数据块送到应用指定的设备内存地址。它提供 I/O 传输能力，不等于完整的 KV Cache 管理器；缓存索引、命中判断、淘汰和模型侧调度仍由上层系统负责。
 
-![MFlashKV 从 NVMe 到 HBM 再到 Attention 的数据路径](assets/nvme-hbm-overview.svg)
+先建立全局认识：三种模式最终都要让 KV 出现在 Serving GPU 可访问的 HBM 中。真正不同的是 **SSD 读出的第一落点在哪里，以及数据怎样跨越主机或节点边界**。
 
-*图中跟踪一页 4 KiB 的历史 KV，记作 B。紫色为持久化存储，橙色为暂存区，蓝色为 HBM 缓存，绿色为 Attention 消费阶段。Slot 7 和 Page 42 是示例编号。*
+![MFlashKV 三种数据传输模式总览](assets/three-modes-overview.svg)
 
-**同一份 B 到了 GPU，先经过 SM，写进 HBM，接着又被 SM 读出来。看起来确实绕了一圈。** 要判断哪一步可以省，先看两次经过 SM 时，GPU 手上分别有什么。
+*模式 A 的 SSD DMA 目标是 Host DRAM；模式 B 是 GPU HBM 暂存区；模式 C 先落到远端暂存区，再由计算侧通过 RoCE 拉取。*
 
-- 第一次，GPU 知道“把 B 放到页 42”。它可以在第 12 层的查询向量 Q 还没算出来时就开始搬。
-- 第二次，第 12 层的 Q 已经算好了。GPU 才能用它和 B 里的 K 算相关性，再用相应的权重对 V 做加权求和。
-
-这也解释了为什么要把传输和计算分开。**提前知道要读哪份 KV，和已经具备计算 Attention 的全部输入，是两个不同的时刻。**
-
-下面从 SSD 开始，把这两次经过 SM 的过程走一遍。前半篇讨论 CUDA Local 的 Pipelined 读取，后半篇给出源码、其他后端和验证方法。模型部分可结合[两层前瞻专题](README.md)阅读。本文基于 2026-12-26 的公开代码，未独立跑分。
-
-## 1. NVMe 和 HBM 之间到底隔着什么？
-
-先把 SSD 拆开看。里面有负责保存数据的 **NAND 闪存**，还有负责接收命令、寻找数据和发起传输的 **SSD 控制器**。断电后 B 还能保存，靠的是 NAND。
-
-GPU 不需要知道 B 在哪颗闪存芯片上。它按 NVMe 协议告诉控制器要读哪段逻辑地址，控制器负责找到数据。PCIe 是这次传输经过的硬件链路。控制器自己把数据写入指定内存，这种传输叫 DMA。
-
-这里容易误解的是“GPU 直接读 SSD”。它可以指两件事。
-
-| 想确认的问题 | 看哪里 | 本地默认路径 |
-|---|---|---|
-| 谁告诉 SSD 去读 B？ | 谁提交命令、通知控制器 | GPU |
-| B 从 SSD 出来，第一站在哪？ | 读命令填写的 DMA 目标地址 | 服务器主内存 DRAM |
-
-所以，**GPU 自己发命令，数据依然可以先落到主机内存**。CPU 在初始化时要建立映射，传输每一页时无需 CPU 核亲自复制数据。这里的 DRAM 指服务器内存，跟 SSD 内部可能带的缓存是两回事。
-
-## 2. SQ、CQ 各管什么？4 KiB 的 B 从哪个队列出来？
-
-**这 4 KiB 数据不会经过任何一个队列。** 假设给这次读取编个号 23，分配暂存槽 7。把命令和完成记录翻译成白话，就只有下面几步。
-
-1. GPU 往提交队列 **SQ** 写入一条命令。“23 号请求，读 B 所在的逻辑地址，把 4 KiB 写到槽 7。”
-2. GPU 更新 **Doorbell**。这是 SSD 暴露的寄存器，告诉控制器 SQ 尾部已推进，可以来取新命令。
-3. SSD 控制器取走命令，把 B 写进槽 7，然后往完成队列 **CQ** 写入“23 号请求已成功”或相应错误。
-4. GPU 从 CQ 认出 23 号，检查状态，推进 CQ 头并通知控制器。成功且满足数据可见性要求后，搬运程序就能使用槽 7。
-
-为什么还要带编号？假如同时读 B 和 C，C 可能先完成。只看“完成了一条”就拿 B 去算，可能读到槽里的旧内容。
-
-![SQ、CQ 与 KV Payload 的关系](assets/nvme-sq-cq.svg)
-
-*控制面传递命令和完成状态；数据面由 SSD 控制器通过 DMA 将 KV Payload 写入 PRP 指定的 Slot。*
-
-## 3. DRAM 明明可以直接拷到 HBM，为什么还要经过 SM？
-
-**可以直接拷。** 如果 CPU 已经拿到了源地址、目标地址和数据就绪信号，它可以安排 GPU 的专用复制引擎（Copy Engine）执行传输。对一大块连续数据，这个方案值得作为基线。
-
-那把它用在这里，会碰到什么问题？先看一个三页都缺失的例子，假设同时取回三页，地址由本轮的选择结果和缓存分配决定。
-
-| 完成顺序（示例） | 数据现在在哪 | 模型要把它放到哪 |
-|---|---|---|
-| C 先完成 | DRAM 槽 2 | HBM 页 81 |
-| B 随后完成 | DRAM 槽 7 | HBM 页 42 |
-| A 最后完成 | DRAM 槽 5 | HBM 页 9 |
-
-一次连续拷贝没法表达这三组对应关系。可以批量提交多个拷贝，也可以先整理成连续数据。如果由 CPU 动态安排，还得让 CPU 获得地址列表和就绪信息，再提交复制任务。
-
-MFlashKV 的本地实现里，GPU 上的搬运程序已经在看 CQ，手里也有每页的目标地址。于是它直接让一组线程读槽 7，再把内容写到页 42。执行这些线程的 GPU 硬件叫 **SM**，它的片上共享内存临时存放这一页。
-
-![Copy Engine 与 SM 搬运路径对比](assets/dram-sm-hbm.svg)
-
-*两种路径都能把数据送入 HBM。差别在于由谁组织动态请求、谁掌握完成状态和目标页映射。*
-
-**究竟多了什么，省了什么？** 多占了 SM 执行资源和共享内存，可能挤占 Attention 的资源。省下的是把动态请求交回 CPU 再安排复制的工作。哪种更快要看页数、离散程度、批量提交成本和同时运行的计算。仅凭图中箭头的数量判断不了。
-
-## 4. 可是 KV 已经在 SM 里了，顺手算掉不行吗？
-
-如果只看 B 到达的那一刻，这个思路很自然。再把时间往前后各推一步。
-
-假设模型在第 10 层就知道第 12 层需要 B。此时能发出读请求。B 到得很快，第 11 层还在算。**现在就算第 12 层的 Attention，拿什么当 Q？** 第 12 层需要的隐藏状态还没传过来。提前选出 B 的索引分支也没有替第 12 层算完正式的 Attention。
-
-那让 B 留在 SM，等 Q 来呢？
-
-这里的“SM 里”具体指搬运线程块分到的一块共享内存。线程块结束，这块空间就能交给其他工作。随后启动的 Attention 线程块即使落在同一个物理 SM 上，也拿不到前一个线程块的共享内存。让原线程块一直等，则要占着片上资源，还要重新设计计算和同步。
-
-所以当前实现把 B 写到两个程序都能访问的显存页 42。搬运线程可以退出，暂存槽可以复用，Attention 等目标页就绪再来读。**即使 B 到达时 Q 已经准备好，两个独立的 Kernel 仍然需要交接数据。**
-
-![搬运 Kernel 与 Attention Kernel 的数据交接](assets/kernel-handoff.svg)
-
-*Shared Memory 属于当前 Thread Block；HBM 页提供跨 Kernel 的稳定交接位置。下一轮命中时可以免去 SSD 读取，但 Attention 仍需加载 KV。*
-
-### 所以写回 HBM 是为了把 KV 补全吗？
-
-从缓存管理角度看，是的。回到开头只有 B 缺失的情况。假设这次只选中了 A、B、C，A 和 C 已经命中，只缺 B。
-
-| 时刻 | A | B | C |
+| 模式 | SSD 读出的第一落点 | 后续搬运 | 主要特点 |
 |---|---|---|---|
-| 发起读请求前 | 页 9 可读 | 页 42 待填入 | 页 81 可读 |
-| 收到 SSD 成功记录 | 页 9 可读 | 数据在槽 7，页 42 仍需等待 | 页 81 可读 |
-| 搬运成功且依赖满足 | 页 9 可读 | 页 42 可读 | 页 81 可读 |
+| **A. 本地 DRAM Staging** | 本机 Host DRAM Slot | GPU 从 DRAM 读取，经 SM 搬到最终 HBM 页 | 兼容性较好；多一次 Host→GPU 搬运 |
+| **B. 本地 HBM Staging** | 本机 GPU HBM Slot | GPU 再把暂存页搬到最终 HBM 页 | SSD Peer DMA 绕过 Host DRAM；仍有 staging copy |
+| **C. 远端 RoCE** | SSD 所在节点的 DRAM，或支持时的远端 HBM | 计算节点通过 RDMA Read 拉到本地 GPU HBM | 跨节点传输；SSD 不直接跨网络写计算 GPU |
 
-补齐的是**本轮选中的那部分 KV**。不需要恢复整个历史上下文，也不需要把 9、42、81 三页拼成连续内存。
-
-再做一个反推。假设只需要 B，一共就一页，完全没有拼接需求。搬运线程退出后，Attention 还是得找到 B。所以即使没有其他页要补，当前实现也要写入页 42。
-
-### 下一个 Token 还要再从 HBM 搬到 SM 吗？
-
-**如果下一轮仍然选中 B，就要重新加载它参与计算。** 新 Token 有新的 Q。历史 K、V 可以复用，上一次 Q 和 K 算出来的相关性不能直接套用。
-
-| 下一轮的情况 | 再从 SSD 取 B | Attention 加载 B |
-|---|---|---|
-| 选中 B，页 42 仍有效 | 不需要 | 需要 |
-| 选中 B，已淘汰且只剩 SSD 副本 | 需要 | 需要 |
-| 没选中 B | 不需要为本轮取回 | 不需要 |
-
-这里说的“加载”是算子从显存地址取数。GPU 的 L2 缓存如果命中，可能直接把 B 交给 SM。**程序重新读了一次，不代表 HBM 芯片一定又传输了完整的 4 KiB。**
-
-## 5. 真想少搬一次，应该改哪一步？
-
-先分清两个目标。一个是让 SSD 直接填好页 42，另一个是让本轮 Attention 直接消费刚读到的 B。它们省掉的是不同的步骤。
-
-| 改法 | B 怎么走 | 还要解决什么 |
-|---|---|---|
-| 当前本地默认 | SSD → 主机槽 7 → SM → 显存页 42 → Attention | 主机到 GPU 的传输与计算竞争 |
-| 当前本地开启 `hbm=1` | SSD → 显存槽 7 → SM → 显存页 42 → Attention | 两个地址都在显存，仍要复制 |
-| 设想一，SSD 直写最终页 | SSD → 显存页 42 → Attention | SSD 能寻址该页，传输结束前禁止复用，完成后保证可见 |
-| 设想二，融合搬运与计算 | 读取 B 后在同一计算任务内直接使用 | Q 要及时就绪，等待 SSD 会占用计算资源 |
-
-如果既想本轮直接算，又想下轮复用，也可以考虑**算的同时留一份 B 在显存**。这样本轮有机会省掉写入后的再加载，下一轮仍有缓存可用。能否获益要靠融合算子实测。
+> 模式 A/B 是 CUDA Local 的两种本地暂存路径；模式 C 是远端 RoCE 路径。HIP、MUSA 是不同加速器后端的实现，Ascend 950 UDMA 是另一种设备侧传输后端，不应把它们误当成上述三种模式的同一分类维度。
 
 ---
 
-## 源码与协议细节
+## 1. 先把模式 A 走通：一次 KV Read 从哪里开始？
 
-### 怎么从源码证明槽 7 和页 42 是两个地址？
+先研究最容易看清楚的路径：**本地 SSD + Host DRAM Staging**。
 
-沿着一条读请求只看两处关键逻辑。第一处决定 SSD 把 B 写到哪里，第二处决定搬运线程把 B 交到哪里。
+假设模型发现第 12 层需要历史 KV 块 B，但 B 当前不在 GPU HBM 中。上层已经完成缓存查找，并为 B 预留了最终落点，例如 GPU HBM 的 Page 42。MFlashKV 接下来要做的不是计算 Attention，而是把 SSD 上的 B 安全地送到 Page 42。
 
-`src/cuda/queue.cuh::block_command()` 使用 `remote.memory.data_dma[slot]` 构造 NVMe 命令。该地址是 SSD 可访问的 Slot DMA 地址，**不是** `IoRequest.address`（最终应用地址）。
+这里有两个不同的地址：
 
-CUDA Local 的 `finish_local()` 调用 `copy_slots()`，每个 Warp 读取一个 4 KiB Slot 至 Shared Memory，随后 `copy_page()` 写入 `scratch.requests[slot].address`。16 个 Warp 对应 512 线程，数据暂存区为 16 × 4 KiB = 64 KiB（实际资源占用还包括其他结构）。
+- **Slot 7**：SSD 控制器可以 DMA 写入的主机 DRAM 暂存槽。
+- **Page 42**：模型最终使用的 GPU HBM KV Cache 页。
 
-- Ampere / Ada：`cp.async.cg.shared.global`。
-- Hopper 及更新支持架构：`cp.async.bulk`（TMA 路径），通过 barrier 等待加载完成。
-- 最后通过 Warp 协作 Store 写入应用地址。
+它们不是同一块内存。模式 A 的完整任务是：先让 SSD 把 B 写入 Slot 7，再由 GPU 把 Slot 7 的内容复制到 Page 42。
 
-[源码 local.cuh: copy_slots](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/local.cuh#L91-L134)。
+![模式 A：GPU 驱动 NVMe 读取的完整生命周期](assets/mode-a-request-lifecycle.svg)
 
+*沿图从上往下读：GPU 提交命令，SSD 执行并 DMA 写入 Slot，完成队列回执后 GPU 才搬运到最终 HBM 页，Attention 最后消费 Page 42。*
 
+### 1.1 GPU 怎样告诉 SSD“读 B，并写到 Slot 7”？
 
-特殊一致性约束：在 Ampere/Ada 的 Local HBM Staging 模式，`fence_hbm_reads()` 等待本波 CQE 后额外发出一条 NVMe Read，使 SSD 再从 GPU BAR1 获取 SQE，读取一个已成功请求的 LBA 至备用 Slot，以建立此前 DMA 写入的可见性。Hopper 及更新架构的 Local HBM 路径检查原生 incoming DMA writes ordering 能力。额外读不是业务 KV 需求。
+GPU 向 NVMe 控制器提交一条 Read 命令。GPU 不会把 4 KiB 数据塞进命令队列，而是提交一份命令描述，其中包含要读的逻辑块地址，以及 SSD 应该把数据 DMA 到哪里。
 
-### NVMe 字段和队列容量
+这份命令写入 **SQ（Submission Queue，提交队列）**。SQE（Submission Queue Entry）可以理解成一张任务单：
 
-NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存完成状态。数据缓冲区独立存在。Doorbell 是控制器 PCI BAR 暴露的寄存器，更新 SQ Tail 通知 SSD 有新命令，更新 CQ Head 则确认完成项已被消费。
-
-| 字段 / 资源 | 含义 |
+| SQE 中的信息 | 在示例中的含义 |
 |---|---|
-| SQ Entry（64 B） | Opcode、CID、NSID、起始 LBA、NLB、PRP 等 |
-| CQ Entry（16 B） | CID、SQ Head、状态、Phase Tag 等 |
-| PRP（Physical Region Page） | NVMe 控制器可使用的 DMA 地址，并非普通 CUDA 虚拟地址 |
-| CID | 命令标识，允许根据完成项对应请求 |
-| Data Slot（4 KiB） | SSD DMA 写入或读取的实际 payload 缓冲区 |
+| Opcode | Read，读取数据 |
+| CID | 23，本次请求的编号 |
+| LBA / NLB | B 在 NVMe 设备上的逻辑块范围 |
+| PRP | Slot 7 对应的 SSD 可访问 DMA 地址 |
 
-以 depth=256 为例：SQ 为 16 KiB、CQ 为 4 KiB、256 个数据 Slot 合计 1 MiB。一般每波最多提交 depth-1（255）个请求。不含队列对齐、额外控制结构、对端 NIC 队列等开销。MFlashKV 每条 IoRequest 固定传输 4 KiB，这是 I/O 粒度，不代表所有模型的整个 KV Block 天然都是 4 KiB。若 LBA=512 B，一个 4 KiB 请求需要 8 个 LBA。NVMe NLB 字段使用零基编码，即 7。
+**PRP 是关键。** 它告诉 SSD 控制器：读到的 payload 应该写入哪个设备可访问的 DMA 地址。不能把普通 CPU 虚拟地址或随便一个 CUDA 指针直接当成 PRP。
+
+GPU 把 SQE 写好后，还要更新 **SQ Tail Doorbell**。Doorbell 是 SSD 控制器暴露的 MMIO 寄存器。更新它相当于通知控制器：“提交队列里有新命令了，可以来取。”
+
+因此，SQ 和 Doorbell 解决的是**命令提交**，不是 KV 数据搬运。
+
+### 1.2 SSD 怎样把 B 写进 DRAM？这时 CQ 又做什么？
+
+控制器看到 Doorbell 更新后，从 SQ 取出 CID=23 的命令，解析 LBA 和 PRP，读取 NAND 中对应的数据，再通过 PCIe DMA 把 B 写到 PRP 指向的 Slot 7。
+
+这里有两条不同的路径：
+
+- **数据路径**：NAND → SSD Controller → PCIe DMA → Host DRAM Slot 7。
+- **完成通知路径**：SSD Controller → CQE → CQ。
+
+数据写入完成后，SSD 控制器在 **CQ（Completion Queue，完成队列）** 中写入 CQE，记录 CID=23 和执行状态。CQE 表示“23 号命令完成/失败”，不携带 B 的 4 KiB 内容。
+
+GPU 侧轮询 CQ，找到 CID=23 的完成项并检查状态。只有对应请求成功，并满足平台要求的数据可见性与同步条件后，GPU 才能把 Slot 7 当成有效输入。
+
+为什么 CQ 必须带 CID？因为多个 Read 可以并发执行，完成顺序不保证等于提交顺序。例如 C 先于 B 完成。GPU 必须知道哪一条请求完成，才能把正确的 Slot 与正确的最终 HBM 页对应起来。
+
+**SQ 把“读什么、写到哪”交给 SSD；CQ 把“哪条请求完成、结果如何”交还给 GPU。真正的 KV payload 走独立 DMA 路径。**
+
+### 1.3 CQ 报告成功后，为什么还要 GPU 再搬一次？
+
+因为 SSD 写入的是 **Host DRAM Slot 7**，模型要访问的是 **GPU HBM Page 42**。SSD 完成 CQE 只说明第一段传输完成，不代表最终 KV Cache 页已经准备好。
+
+模式 A 的 CUDA Local Finish 路径会启动 GPU 搬运工作：GPU 线程读取 Slot 7，把数据暂存在 SM 的 Shared Memory，再写入应用提供的 Page 42。
+
+SM 不是 NVMe 控制器，也不是长期缓存。它是执行搬运指令的计算单元；Shared Memory 是当前线程块使用的片上临时空间。数据最终仍要写进 HBM，才能成为后续 Attention Kernel 可访问、可复用的 KV 页。
+
+### 1.4 Fused 和 Pipelined 在这条链路里分别做什么？
+
+它们是**读取完成策略**，不是另外两种存储模式。二者都建立在“SSD 先把数据写到 staging slot，GPU 再把数据搬到请求目标地址”这个本地传输结构上。
+
+| Read Policy | 模式 A 中的行为 | 取舍 |
+|---|---|---|
+| **Fused（默认）** | 先取得一批 CQ 快照，再复制这一波的暂存 Slot，随后检查快照；重试时只复制仍未确认完成的 Slot | 把 CQ 检查与复制组织在一个完成阶段，可能对尚未完成项产生额外复制尝试 |
+| **Pipelined** | 随着成功 CQE 到达，按已成功的请求逐个/分组搬运对应 Slot | 更早处理已完成页，但需要持续跟踪完成项和对应目标地址 |
+
+无论采用哪种策略，都必须遵循请求状态和 Stream 依赖：只有请求成功、对应数据可见，应用才能消费该页。不能把“Kernel 已经提交”或“看到某个 CQE”直接等同于整个 Batch 的所有数据都可用。
+
+---
+
+## 2. 为什么模式 A 要经过 SM？为什么不直接 DRAM → HBM？
+
+**DRAM 到 HBM 并非物理上必须经过 SM。** GPU Copy Engine 可以执行 Host→Device 拷贝。MFlashKV 的 CUDA Local 路径选择 SM 搬运，重点在于它已经由 GPU 侧逻辑掌握 CQ 完成状态、Slot 编号和每个请求的目标地址，可以在设备侧处理动态、离散的页映射。
+
+例如同一批请求可能按 C、B、A 的顺序完成，但目标页分别是 81、42、9。GPU 需要把“哪个 Slot 已完成”与“哪个最终页属于它”对应起来。SM Kernel 可以直接读取设备侧请求描述符和完成状态，再按映射搬运。
+
+代价也明确：会占用 SM 执行资源和 Shared Memory；是否比 Copy Engine 更快，取决于请求粒度、离散程度、批量提交开销、并发计算和具体 GPU。不能仅凭路径多一跳就断言它更慢，也不能把 SM 搬运说成硬件必需。
+
+---
+
+## 3. 为什么 B 进入 SM 后还要写回 HBM？下一轮是不是又要加载？
+
+第一次是 I/O/搬运 Kernel：它的目标是把 B 从 staging slot 放到 Page 42。此时第 12 层的 Query（Q）可能还没准备好。即使 B 已经到达，Attention 也不一定能立即开始。
+
+第二次是 Attention Kernel：等第 12 层 Q 就绪后，它从 HBM 的 Page 42 读取 K/V，与 Q 完成 Attention 计算。
+
+Shared Memory 属于当前 Thread Block 的临时资源。搬运 Kernel 结束后，Shared Memory 可以释放给其他工作；后续 Attention Kernel 不能把前一个 Kernel 的 Shared Memory 当作跨 Kernel 缓存。HBM Page 42 才是两个 Kernel 之间稳定的数据交接位置。
+
+因此，写入 HBM **不是为了把整个上下文补齐**，而是把本轮缺失且需要使用的 KV 页放到最终缓存地址。即便本轮只缺 B 这一页，也需要一个跨 Kernel 可访问的最终存放位置。
+
+下一轮 Token 如果再次命中 Page 42，通常不需要重新从 SSD 读取 B，但新的 Attention 仍然需要读取 K/V。它可能从 HBM 读取，也可能受益于 GPU L2 Cache 命中。**免去的是 SSD 回源，不是每轮 Attention 对 KV 的逻辑访问。**
+
+---
+
+## 4. 模式 B、C 与模式 A 到底差在哪里？
+
+理解模式 A 后，B、C 就不必从头再讲一遍 SQ/CQ。它们仍然需要完成 NVMe 命令提交、完成状态确认和 payload 传输；真正变化的是 staging 所在位置，以及 staging 到 Serving GPU 的后续传输方式。
+
+### 4.1 模式 B：本地 HBM Staging——绕过 DRAM，但没有消除二次搬运
+
+模式 B 把 SSD DMA 的第一落点从 Host DRAM Slot 改成 GPU HBM Staging Slot。这样 SSD 可以在平台支持 Peer DMA 的条件下直接把数据写到 GPU 显存，省掉 Host DRAM 作为 payload 暂存区。
+
+但要注意：**HBM Staging Slot 不是最终 KV Cache Page。** 它与应用最终页仍可能是两个不同地址，所以后续仍需 GPU 搬运/复制。它绕过的是 Host DRAM，不自动意味着消除了 staging copy。
+
+hbm=1 需要 SSD、GPU、PCIe 拓扑、IOMMU/ACS 和驱动支持相应 peer DMA；不能仅凭 GPU 型号判断支持情况。Ampere/Ada 的 incoming DMA write ordering 还有额外同步约束，后文源码部分说明。
+
+### 4.2 模式 C：远端 RoCE——先读到远端，再由计算侧拉回来
+
+模式 C 面向 SSD 与 Serving GPU 不在同一节点的情况。远端 SSD 控制器仍然执行 NVMe Read，并把 payload DMA 到存储节点的 Target Slot。计算节点上的 GPU/RNIC 随后通过 RoCE 发起 RDMA Read，把远端 Slot 的数据拉到本地 GPU 注册的目标地址。
+
+这不是“SSD 直接通过网络写到计算 GPU”。它是两个阶段：
+
+1. 远端 NVMe：SSD → 远端 Staging Slot。
+2. 跨节点取数：计算节点 → RDMA Read → 本地 GPU HBM。
+
+远端 CQ 用于确认 SSD 侧 NVMe 请求完成；RDMA CQ/传输完成语义用于确认网络读取完成。二者属于不同设备/传输层的完成状态，不能混成一个 CQ。
+
+---
+
+## 5. 从三种模式回看：应该怎样选择？
+
+| 关注点 | 模式 A：DRAM Staging | 模式 B：HBM Staging | 模式 C：RoCE |
+|---|---|---|---|
+| SSD DMA 第一落点 | Host DRAM | GPU HBM | 远端 DRAM / 可选 HBM |
+| 是否经过 Host DRAM payload | 是 | 否 | 远端 DRAM 模式下是 |
+| 后续数据搬运 | GPU SM Copy | GPU SM Copy | RDMA Read 拉到本地目标页 |
+| 是否跨节点 | 否 | 否 | 是 |
+| 关键硬件条件 | 本地 NVMe DMA、GPU 可访问 staging | SSD↔GPU Peer DMA | RoCE NIC、GPUDirect RDMA/注册内存 |
+| 主要风险点 | Host→GPU 搬运与 SM 竞争 | Peer DMA 支持、可见性/排序 | 网络带宽、RDMA 完成与尾延迟 |
+
+**读这篇文档时始终抓住三个问题：SSD 把数据写到了哪里？谁确认这次写入完成？谁再把它送到模型真正使用的地址？** 三种模式的差异，基本都可以沿这三个问题拆开。
+
+---
 
 
-
-## 6. 本地、远端 RoCE 和昇腾 950 的路径有什么区别？
+## 6. 代码入口、后端实现边界与昇腾路径
 
 ![CUDA Local 与 Ascend 后端的数据路径比较](assets/backend-paths.svg)
 
