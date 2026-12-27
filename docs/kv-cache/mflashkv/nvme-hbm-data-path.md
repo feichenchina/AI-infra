@@ -23,7 +23,7 @@ MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并�
 | GPU 架构 | **NVIDIA Ampere（SM80）或更新** | **NVIDIA Ampere（SM80）或更新** | **NVIDIA Ampere（SM80）或更新** |
 | 主机架构 / OS | 官方 CUDA Local 构建平台：Linux x86-64；ARM64 未列为该路径的官方构建平台 | 同 A | 官方 CUDA RoCE 构建平台：Linux x86-64；ARM64 未列为该路径的官方构建平台 |
 | CUDA / 编译 | **CUDA Toolkit ≥ 12.2**；C++17 | **CUDA Toolkit ≥ 12.2**；C++17 | **CUDA Toolkit ≥ 12.2**；C++17 |
-| NVMe / PCIe | **本地 PCIe NVMe**；[GPU 必须能访问 SSD Doorbell](doorbell-mmio-mapping.md)（BAR/MMIO 映射与 PCIe Peer MMIO 路由） | **SSD→GPU PCIe Peer-to-Peer DMA 必须可用**；具体受 Root / Switch 拓扑影响 | Target 节点需有本地 NVMe；Initiator 与 Target 之间需有可用 RoCEv2 链路 |
+| NVMe / PCIe | **本地 PCIe NVMe**；[GPU 必须能访问 SSD Doorbell](doorbell-mmio-mapping.md)（BAR/MMIO 映射与 PCIe Peer MMIO 路由） | 同 A；额外要求 **SSD→GPU PCIe Peer-to-Peer DMA 必须可用** | Target 节点需有本地 NVMe；Initiator 与 Target 之间需有可用 RoCEv2 链路 |
 | GPU 内存映射 | SSD payload 落在 Host DRAM，不要求 SSD 直接映射 GPU HBM | **GPU 驱动需支持 DMA-BUF 导出，Target 驱动需能导入并建立 SSD DMA 映射** | **Initiator 侧需具备 GPUDirect RDMA GPU Buffer 注册能力** |
 | RDMA / NIC | 不需要 | 不需要 | **RoCEv2 NIC**；当前 CUDA 路径要求 NIC 受 DOCA GPUNetIO Verbs 支持，并依赖 libibverbs / libmlx5 |
 | 额外软件 | 无额外 RDMA 软件栈要求 | 构建 `target-hbm`；加载 Target 时设置 `hbm=1`，并运行 `target_hbm` helper | DOCA 3.4、libibverbs / libmlx5 开发文件；Target 使用 verbs 传输 |
@@ -56,9 +56,30 @@ MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并�
 
 它们不是同一块内存。模式 A 的完整任务是：先让 SSD 把 B 写入 Slot 7，再由 GPU 把 Slot 7 的内容复制到 Page 42。
 
-![模式 A：GPU 驱动 NVMe 读取的完整生命周期](assets/mode-a-request-lifecycle.svg)
+### 模式 A 的硬件连接
 
-*沿图从上往下读：GPU 提交命令，SSD 执行并 DMA 写入 Slot，完成队列回执后 GPU 才搬运到最终 HBM 页，Attention 最后消费 Page 42。*
+![CPU、DDR DRAM、PCIe Root Complex、Switch、GPU HBM 与 SSD 的典型硬件拓扑](assets/doorbell-physical-topology.svg)
+
+图中红线是 GPU 写 SSD BAR0 Doorbell 的控制事务，灰线是物理连接。CPU Core 不负责逐条转发 GPU 的 I/O；图示为同一 Switch 的典型拓扑，实际路由取决于服务器平台和 PCIe 配置。
+
+### 完整演示一次 NVMe Read
+
+![GPU、Host DRAM 和 SSD 三方交互的完整时序](assets/doorbell-control-path.svg)
+
+**SQ 告诉 SSD 要做什么，CQ 告诉 GPU 哪些任务已经完成。** 二者都不存真正的 KV 数据。
+
+沿图从上至下读（以单页成功 Read 的 Pipelined 路径为例）：
+
+1. **写 SQE：** GPU 将 Read 命令写入 SQ。
+2. **敲 Doorbell：** GPU 通过 PCIe MMIO 通知 SSD。
+3. **取命令：** SSD 从 SQ 读取命令描述符。
+4. **DMA 搬运：** SSD 将 KV 块 B 写入 Host DRAM Slot 7。
+5. **回报状态：** SSD 写 CQE。
+6. **检查完成：** GPU 轮询 CQ，并检查请求状态。
+7. **SM Copy：** GPU 将 Slot 7 的 KV 写入 HBM Page 42。
+8. **确认消费：** GPU 更新 CQ Head Doorbell。
+
+Finish 成功且 Stream 依赖满足之后，Attention 才能消费 Page 42。默认 Fused 策略的复制与 CQ 检查可以交错，具体区别见 1.4。
 
 ### 1.1 GPU 怎样告诉 SSD“读 B，并写到 Slot 7”？
 
@@ -146,6 +167,8 @@ Shared Memory 属于当前 Thread Block 的临时资源。搬运 Kernel 结束�
 理解模式 A 后，B、C 就不必从头再讲一遍 SQ/CQ。它们仍然需要完成 NVMe 命令提交、完成状态确认和 payload 传输；真正变化的是 staging 所在位置，以及 staging 到 Serving GPU 的后续传输方式。
 
 ### 4.1 模式 B：本地 HBM Staging——绕过 DRAM，但没有消除二次搬运
+
+![相同物理拓扑下模式 A 与 B 的 SSD DMA 目标对比](assets/doorbell-mode-ab.svg)
 
 模式 B 把 SSD DMA 的第一落点从 Host DRAM Slot 改成 GPU HBM Staging Slot。这样 SSD 可以在平台支持 Peer DMA 的条件下直接把数据写到 GPU 显存，省掉 Host DRAM 作为 payload 暂存区。
 
