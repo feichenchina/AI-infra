@@ -27,6 +27,28 @@ This file defines repository-wide guidance for AI agents and automated contribut
 - Define technical terms before relying on them. When comparing alternatives, explain the actual differences and trade-offs rather than merely listing features.
 - Include a short "结论 / 适用场景 / 不适用场景" section for substantial technical evaluations.
 
+## Expert-style technical narrative (required for substantial technical documents)
+
+Organize the explanation from system-level understanding down to implementation details. Do not flatten a technology into a list of concepts or answer each question as an isolated FAQ.
+
+### Required reasoning order
+1. **Establish the system map first.** Show the major operating modes / deployment modes / data paths in one overview figure. Explain what is common across them and exactly where they diverge.
+2. **Choose one representative path and trace one real request end to end.** Follow the data and control flow in execution order: who initiates, what command/descriptor is produced, where it is queued, who consumes it, where payload bytes move, how completion is reported, how data becomes visible, and who consumes it next.
+3. **Explain concepts at first use, in context.** If SQ/CQ, doorbells, PRP, DMA, staging buffers, or kernel lifetimes first matter in a particular step, explain them there and show their role in that step. Do not move all definitions into a detached glossary before the reader knows why they matter.
+4. **After the representative path is understood, compare the alternatives by delta.** State which stages remain identical, which stage changes, what resource or hop is bypassed, what new constraint is introduced, and what is not eliminated. Do not re-explain the entire common path three times.
+5. **Only then go deeper into source code, platform variants, tuning, measurement, and limitations.** Source details should prove or refine the mental model already built, not interrupt the first explanation.
+6. **Close the loop with consequences.** Explain what the path means for data lifetime, reuse, latency, concurrency, resource contention, and the next model operation.
+
+### How to build the narrative
+- Start with a concrete scenario and name the data object being followed (for example, one 4 KiB KV page B), its source address, temporary address, final address, and consumer.
+- Keep the same names/IDs across the text and figures. If Slot 7 maps to Page 42 in the example, never silently change the mapping later.
+- Separate **control plane** (commands, queue entries, doorbells, completion/status) from **data plane** (the actual payload bytes). Explicitly say whether a queue contains payload or only descriptors/status.
+- Distinguish device completion from data visibility, kernel completion from application readiness, and staging memory from final application memory.
+- When two mechanisms are easy to confuse, draw them together in the actual path and explain the difference at the point where they interact.
+- Use one overview figure for the whole system, then focused figures for the representative request lifecycle and genuinely different alternatives. Do not create standalone diagrams for concepts that should be embedded in the end-to-end path.
+- Avoid flat chapter sequences such as “NAND explanation → SQ/CQ glossary → DMA glossary → GPU copy” when the real reader question is “how does one KV page get from SSD to Attention?”.
+- A reader should be able to answer, after the first main walkthrough: where the bytes are, who moved them, what completion means, and what must happen before Attention can consume them.
+
 ## Visual communication and diagram design (required for substantial technical documents)
 
 A diagram is a core teaching tool, not decoration. The goal is to make the reader understand the system at a glance, not merely to turn prose into boxes and arrows.
