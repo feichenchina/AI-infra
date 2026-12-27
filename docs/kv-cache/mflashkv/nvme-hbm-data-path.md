@@ -6,8 +6,6 @@
 
 *图中跟踪一页 4 KiB 的历史 KV，记作 B。紫色为持久化存储，橙色为暂存区，蓝色为 HBM 缓存，绿色为 Attention 消费阶段。Slot 7 和 Page 42 是示例编号。*
 
-*图中跟踪一页 4 KiB 的历史 KV，记作 B。橙色是临时空间，绿色是模型保留的缓存。槽 7 和页 42 是示例编号。虚线表示下一轮又选中了 B。*
-
 **同一份 B 到了 GPU，先经过 SM，写进 HBM，接着又被 SM 读出来。看起来确实绕了一圈。** 要判断哪一步可以省，先看两次经过 SM 时，GPU 手上分别有什么。
 
 - 第一次，GPU 知道“把 B 放到页 42”。它可以在第 12 层的查询向量 Q 还没算出来时就开始搬。
@@ -43,30 +41,9 @@ GPU 不需要知道 B 在哪颗闪存芯片上。它按 NVMe 协议告诉控制�
 
 为什么还要带编号？假如同时读 B 和 C，C 可能先完成。只看“完成了一条”就拿 B 去算，可能读到槽里的旧内容。
 
-```mermaid
-sequenceDiagram
-    participant G as GPU I/O Kernel
-    participant Q as SQ / CQ 内存
-    participant C as NVMe Controller
-    participant N as NAND
-    participant B as Staging Slot
-    rect rgb(219,234,254)
-      G->>Q: 写 SQE（Read、LBA、PRP、CID）
-      G->>C: MMIO 写 SQ Tail Doorbell
-      C->>Q: DMA 获取 SQE
-    end
-    rect rgb(254,243,199)
-      C->>N: 按逻辑块读取数据
-      N-->>C: 返回数据
-      C->>B: PCIe DMA 写入 PRP 指定 Slot
-      C->>Q: 写入 CQE
-    end
-    rect rgb(220,252,231)
-      G->>Q: 轮询 CQ / 校验 CID、状态和 Phase
-      G->>B: 加载已完成的 payload
-      G->>C: 更新 CQ Head Doorbell
-    end
-```
+![SQ、CQ 与 KV Payload 的关系](assets/nvme-sq-cq.svg)
+
+*控制面传递命令和完成状态；数据面由 SSD 控制器通过 DMA 将 KV Payload 写入 PRP 指定的 Slot。*
 
 *沿着图里的箭头看，真正携带 B 的是控制器写暂存槽那条线。此时 SSD 的工作完成了，模型需要的页 42 还没写好。*
 
@@ -86,23 +63,9 @@ sequenceDiagram
 
 MFlashKV 的本地实现里，GPU 上的搬运程序已经在看 CQ，手里也有每页的目标地址。于是它直接让一组线程读槽 7，再把内容写到页 42。执行这些线程的 GPU 硬件叫 **SM**，它的片上共享内存临时存放这一页。
 
-```mermaid
-flowchart LR
-    subgraph CE["常规 Host 驱动拷贝"]
-      C1["Host DRAM"] -->|PCIe| C2["GPU Copy Engine"] --> C3["HBM"]
-      C0["CPU / Runtime"] -.->|安排拷贝| C2
-    end
-    subgraph SM["MFlashKV CUDA Local"]
-      S1["Host DRAM / HBM Slot"] --> S2["SM Shared Memory<br/>cp.async / TMA"] --> S3["应用 HBM"]
-      S0["GPU Kernel<br/>动态 Block ID、CQ、地址"] -.-> S2
-    end
-    classDef dram fill:#fef3c7,stroke:#d97706,color:#78350f;
-    classDef compute fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
-    classDef kv fill:#dcfce7,stroke:#16a34a,color:#14532d;
-    class C1,S1 dram;
-    class C0,C2,S0,S2 compute;
-    class C3,S3 kv;
-```
+![Copy Engine 与 SM 搬运路径对比](assets/dram-sm-hbm.svg)
+
+*两种路径都能把数据送入 HBM。差别在于由谁组织动态请求、谁掌握完成状态和目标页映射。*
 
 *两条路径都把 B 从主机送进显存。图中的 SM 路径增加了片上读写，B 跨主机到 GPU 的 PCIe 链路仍只有一次。*
 
@@ -119,6 +82,10 @@ flowchart LR
 这里的“SM 里”具体指搬运线程块分到的一块共享内存。线程块结束，这块空间就能交给其他工作。随后启动的 Attention 线程块即使落在同一个物理 SM 上，也拿不到前一个线程块的共享内存。让原线程块一直等，则要占着片上资源，还要重新设计计算和同步。
 
 所以当前实现把 B 写到两个程序都能访问的显存页 42。搬运线程可以退出，暂存槽可以复用，Attention 等目标页就绪再来读。**即使 B 到达时 Q 已经准备好，两个独立的 Kernel 仍然需要交接数据。**
+
+![搬运 Kernel 与 Attention Kernel 的数据交接](assets/kernel-handoff.svg)
+
+*Shared Memory 属于当前 Thread Block；HBM 页提供跨 Kernel 的稳定交接位置。下一轮命中时可以免去 SSD 读取，但 Attention 仍需加载 KV。*
 
 ### 所以写回 HBM 是为了把 KV 补全吗？
 
@@ -199,37 +166,9 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 
 ## 6. 本地、远端 RoCE 和昇腾 950 的路径有什么区别？
 
-```mermaid
-flowchart TB
-    subgraph A["A. CUDA Local：默认 DRAM Staging"]
-      A1["NVMe SSD"] -->|PCIe DMA| A2["Host DRAM Slot"]
-      A2 -->|GPU PCIe 读取| A3["SM Shared Memory"]
-      A3 -->|GPU Store| A4["应用 HBM KV Pool"]
-    end
-    subgraph B["B. CUDA Local：HBM Staging"]
-      B1["NVMe SSD"] -->|PCIe Peer DMA| B2["GPU HBM Slot"]
-      B2 --> B3["SM Shared Memory"]
-      B3 --> B4["应用 HBM KV Pool"]
-    end
-    subgraph C["C. 远端 RoCE"]
-      C1["远端 NVMe SSD"] -->|PCIe DMA| C2["远端 DRAM / 可选 HBM Slot"]
-      C2 --> C3["远端 RNIC"]
-      C3 -->|RoCEv2 RDMA Read 响应| C4["本地 RNIC"]
-      C4 -->|GPUDirect RDMA| C5["应用 GPU HBM"]
-    end
-    subgraph D["D. Ascend 950 AIV / UDMA"]
-      D1["同机 NVMe SSD"] -->|PCIe DMA| D2["Host DRAM Slot"]
-      D2 -->|CPU URMA Endpoint / UDMA| D3["NPU 对称 HBM"]
-    end
-    classDef storage fill:#ede9fe,stroke:#7c3aed,color:#312e81;
-    classDef staging fill:#fef3c7,stroke:#d97706,color:#78350f;
-    classDef compute fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
-    classDef kv fill:#dcfce7,stroke:#16a34a,color:#14532d;
-    class A1,B1,C1,D1 storage;
-    class A2,B2,C2,D2 staging;
-    class A3,B3,C3,C4 compute;
-    class A4,B4,C5,D3 kv;
-```
+![搬运 Kernel 与 Attention Kernel 的数据交接](assets/kernel-handoff.svg)
+
+*Shared Memory 属于当前 Thread Block；HBM 页提供跨 Kernel 的稳定交接位置。下一轮命中时可以免去 SSD 读取，但 Attention 仍需加载 KV。*
 
 *公开后端的读数据逻辑路径。橙色为暂存区，绿色为应用最终设备内存。不表示实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。*
 
@@ -272,28 +211,9 @@ flowchart TB
 
 `submit_batches` 提交第一波，`finish_batches` 完成该波及剩余波次。模型可利用其间独立工作覆盖 I/O 延迟，前提是正确建立 Stream/Event/Graph 依赖。两层前瞻属于 MSA2 模型机制，并非底层 I/O 自动预测功能。
 
-```mermaid
-sequenceDiagram
-    participant I as 目标层 Indexer（提前执行）
-    participant P as Cache Planner
-    participant S as I/O Stream
-    participant N as NVMe SSD
-    participant A as 模型计算 Stream
-    rect rgb(219,234,254)
-      I->>P: Top-K Block IDs
-      P->>P: 查询 HBM / 分配 Miss Slot
-      P->>S: 提交动态请求
-      S->>N: Submit 第一波
-    end
-    par 独立计算
-      A->>A: 前面层的剩余计算
-    and 异步 I/O
-      N-->>S: SSD DMA / CQ
-      S->>S: Finish、写入目标 HBM
-    end
-    S-->>A: 数据就绪依赖
-    A->>A: 目标层 Attention
-```
+![CUDA Local 与 Ascend 后端的数据路径比较](assets/backend-paths.svg)
+
+*图中比较逻辑数据路径，不代表实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。远端 RoCE 的流程在图下方单独说明。*
 
 *模型与 I/O 重叠的概念时序，不代表所有波次都在第一波 Submit 后同时飞行。*
 
@@ -310,28 +230,9 @@ sequenceDiagram
 | 批量 Copy Engine 对照 | 评估 SM 搬运资源竞争是否必要 | 动态描述符处理、离散页提交成本、与计算重叠能力 |
 | Ascend UDMA 路径验证 | 避免 Host 逐请求搬运/调度 | 先验证 950 的 DRAM→HBM，再独立评估 910C。不预设 SSD P2P 支持 |
 
-```mermaid
-flowchart LR
-    subgraph Now["当前 Local HBM Staging"]
-      N1["SSD"] --> N2["HBM Staging"] --> N3["SM Copy"] --> N4["HBM KV Pool"] --> N5["SM Attention"]
-    end
-    subgraph Direct["设想 A：直接 DMA"]
-      D1["SSD"] -->|Peer DMA / 目标 PRP| D2["HBM KV Pool"] --> D3["SM Attention"]
-    end
-    subgraph Fused["设想 B：融合消费"]
-      F1["Hit KV in HBM"] --> F3["同一 Kernel 内分块 Attention"]
-      F2["已就绪 Miss KV"] --> F3
-      F3 -.->|需复用时缓存| F4["HBM KV Pool"]
-    end
-    classDef flash fill:#ede9fe,stroke:#7c3aed,color:#312e81;
-    classDef staging fill:#fef3c7,stroke:#d97706,color:#78350f;
-    classDef kv fill:#dcfce7,stroke:#16a34a,color:#14532d;
-    classDef att fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
-    class N1,D1 flash;
-    class N2,F2 staging;
-    class N4,D2,F1,F4 kv;
-    class N3,N5,D3,F3 att;
-```
+![两层前瞻中的 I/O 与计算重叠时序](assets/lookahead-timeline.svg)
+
+*时间轴为概念示意。只有当 I/O 在目标层计算开始前完成，才能完全隐藏这部分等待。*
 
 *当前实现与两种优化设想对比。设想 B 不意味着可以忽略 SSD 完成语义或跨 Kernel 共享生命周期。*
 
