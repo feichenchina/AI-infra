@@ -36,12 +36,19 @@ This file defines repository-wide guidance for AI agents and automated contribut
 - For benchmark charts, show metric units, workload, hardware/software configuration, and source. Do not create charts from unsupported or incomparable numbers.
 - Before committing, verify that Markdown and Mermaid fences are balanced, image links are valid where practical, diagrams are readable, and the GitHub-rendered structure is easy to scan.
 
-## Writing mechanism explainers
-- Open with the reader's hardest question and a direct answer. When adapting a conversation, preserve the reasoning behind follow-up questions. Remove chat filler.
-- Walk one concrete example through the common path before introducing variants. For a transfer, name the actor, source, destination, completion signal and next consumer. Follow the same item through reuse where relevant.
-- Explain why each surprising step exists and what would happen if it were removed. Separate protocol requirements from implementation choices. Show the cost as well as the benefit.
-- Use a compact, color-coded diagram near the explanation. Keep names consistent across prose and diagrams. Move field lists, architecture variants and low-level tuning details after the walkthrough or into expandable notes.
-- Read the opening in isolation. Can a new reader trace the example, explain the disputed step and predict the next request without opening the source? Revise until they can.
+## 把技术讨论写成能独立读懂的文章
+
+用户要求“把刚才聊的总结进去”时，保留对话中真正帮助读者想通的解释。可以删掉寒暄、重复和错误猜测，保留追问的来由、判断依据、反例以及结论成立的条件。不要只摘录最后的结论或把问题改成标题。
+
+写作时，先找出读者觉得矛盾的两个事实。用自然中文说明为什么这个疑问合理，再沿原讨论把缺失的因果关系讲清楚。遇到“能不能直接做”时，先回答能否做到，再说当前实现为何这样选、替代方案省掉哪一步、代价由谁承担。用一个具体例子走完常见路径。改变一个条件，让读者看出结论何时变化。示例数字和实测数据要区分。
+
+例如，读者问“把 KV 写回显存是为了补全吗？”仅说“两个 Kernel 生命周期不同”会跳过最关键的一步。可以这样写：
+
+> A 和 C 已经在显存里，搬回 B 确实补齐了这次要用的三页。现在假设只用 B 一页，还要写回吗？仍然要。搬运线程退出后，它用的共享内存就能分给别的任务。后面启动的 Attention 得有一个还能找到 B 的地址。下一轮如果 B 仍在显存，就省去了 SSD 读取，但新的 Q 仍要读取 B 参与计算。
+
+正文按读者理解问题的顺序组织。把彩色图放在需要解释的步骤旁，标清动作、数据和等待关系。用源码证明最容易产生分歧的判断。长字段表、平台差异、复现与调优细节可留到后半篇。示例是一种讲法，无需给所有文章套相同的章节或问答格式。
+
+交稿前对照原讨论逐个核对关键追问。若聊天里有一句能把道理说透的话，正文却只剩术语或结论，恢复那段解释。读者应能预测条件变化后的结果，并知道哪些判断仍需实验。
 
 ## Coverage checklist for substantial technical documents
 Choose headings and order from the reader's questions. Check the following topics after drafting. Combine overlapping items and avoid repeating conclusions.
