@@ -23,7 +23,7 @@ MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并�
 | GPU 架构 | **NVIDIA Ampere（SM80）或更新** | **NVIDIA Ampere（SM80）或更新** | **NVIDIA Ampere（SM80）或更新** |
 | 主机架构 / OS | 官方 CUDA Local 构建平台：Linux x86-64；ARM64 未列为该路径的官方构建平台 | 同 A | 官方 CUDA RoCE 构建平台：Linux x86-64；ARM64 未列为该路径的官方构建平台 |
 | CUDA / 编译 | **CUDA Toolkit ≥ 12.2**；C++17 | **CUDA Toolkit ≥ 12.2**；C++17 | **CUDA Toolkit ≥ 12.2**；C++17 |
-| NVMe / PCIe | **本地 PCIe NVMe**；GPU 需能访问 SSD Doorbell | **SSD→GPU PCIe Peer-to-Peer DMA 必须可用**；具体受 Root / Switch 拓扑影响 | Target 节点需有本地 NVMe；Initiator 与 Target 之间需有可用 RoCEv2 链路 |
+| NVMe / PCIe | **本地 PCIe NVMe**；[GPU 必须能访问 SSD Doorbell](doorbell-mmio-mapping.md)（BAR/MMIO 映射与 PCIe Peer MMIO 路由） | **SSD→GPU PCIe Peer-to-Peer DMA 必须可用**；具体受 Root / Switch 拓扑影响 | Target 节点需有本地 NVMe；Initiator 与 Target 之间需有可用 RoCEv2 链路 |
 | GPU 内存映射 | SSD payload 落在 Host DRAM，不要求 SSD 直接映射 GPU HBM | **GPU 驱动需支持 DMA-BUF 导出，Target 驱动需能导入并建立 SSD DMA 映射** | **Initiator 侧需具备 GPUDirect RDMA GPU Buffer 注册能力** |
 | RDMA / NIC | 不需要 | 不需要 | **RoCEv2 NIC**；当前 CUDA 路径要求 NIC 受 DOCA GPUNetIO Verbs 支持，并依赖 libibverbs / libmlx5 |
 | 额外软件 | 无额外 RDMA 软件栈要求 | 构建 `target-hbm`；加载 Target 时设置 `hbm=1`，并运行 `target_hbm` helper | DOCA 3.4、libibverbs / libmlx5 开发文件；Target 使用 verbs 传输 |
