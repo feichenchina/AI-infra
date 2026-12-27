@@ -1,21 +1,53 @@
-# MFlashKV 底层传输：NVMe → DRAM / HBM → SM → Attention
+# MFlashKV 读回一页 KV，为什么经过两次 SM？
 
-> 分析日期：2026-12-26  
-> 范围：MiniMax-AI/MFlashKV 公开 I/O 库，重点分析 CUDA Local、CUDA RoCE 与 Ascend 950 AIV/UDMA。  
-> 本文为 [MFlashKV、MSA2 与两层前瞻专题](README.md) 的底层实现补充。结论基于当前源码和接口文档；未进行独立硬件跑分。图中省略 L2、内存控制器等微架构细节，物理路由取决于实际拓扑。
+**KV 已经进过 SM，Attention 为什么还要再加载一次？** 在 NVIDIA 本地默认路径里，第一次是搬运程序把 KV 放到模型指定的显存地址。第二次是 Attention 从这个地址取出 KV，和当前查询 Q 一起计算。两次都用到 GPU 的流式多处理器（SM），但执行的是两个独立的程序（Kernel）。
 
-## 1. 核心结论
+最容易混淆的是“已经到 SM 了”。SM 是执行程序的硬件。第一次搬来的数据暂存在搬运线程块的共享内存里。线程块结束后，这块空间就能分给别的任务。**即使 Attention 恰好跑在同一个 SM 上，也不能接着用上一批线程留下的数据。**
 
-- **GPU-driven I/O 不等于 SSD 直写 HBM。** 前者说明谁提交命令，后者说明 SSD DMA 的目标地址。两者相互独立。
-- NVIDIA 本地默认路径仍经 Host DRAM；可选 HBM Staging 利用 PCIe Peer DMA 绕过 Host DRAM，但当前 Local Backend 仍会将暂存页经 Shared Memory 复制到应用指定 HBM 地址。
-- 远端 RoCE 默认由 SSD 将数据 DMA 到存储节点 DRAM，再由计算节点发起 RDMA Read，将数据送到已注册的 GPU 目标地址；可选存储节点 HBM 暂存。
-- 昇腾 950 的公开 UDMA 实现是 **SSD → Host DRAM → UDMA → NPU HBM**，URMA Target 明确拒绝 `hbm=1`；不能据此宣称 910C 或 950 已实现 SSD 直接 DMA 到 NPU HBM。
-- KV 进入 I/O Kernel 的 Shared Memory 后仍需写回 HBM，因为 Attention Kernel 与 I/O Kernel 的片上缓冲区生命周期独立。后续 Attention 仍需要加载 KV（物理 HBM 读取可能被 L2 命中减少）。
-- 真正的价值是设备侧动态 I/O 控制、4 KiB 离散读写、缓存规划与计算重叠，而不是 SM 搬运天然比 Copy Engine 更快。
+## 1. 跟着同一页 KV，看连续两次解码
 
-## 2. 硬件与协议基础：NAND、NVMe、PCIe
+假设第 12 层要用 A、B、C 三页历史 KV。A 和 C 已经在 GPU 显存（HBM）里，B 只在本机 SSD 上。我们只跟踪缺失的 B，按一次 4 KiB 读取举例。一个模型 KV Block 可以包含多页。
 
-NAND Flash 是 SSD 的非易失性存储介质；NVMe 是命令与队列协议；PCIe 是硬件互联。SSD Controller 负责逻辑块地址（LBA）映射、闪存访问、纠错与 DMA。SSD 可有内部 DRAM/SRAM 缓冲，不等同于服务器 Host DRAM，也不能假定每个 SSD 都有独立 DRAM 芯片。
+```mermaid
+flowchart TB
+    S["SSD 上的 B"] -->|"① SSD 控制器写入"| D["主机内存 DRAM · 临时槽 7"]
+    D -->|"② GPU 读取 4 KiB"| I["SM · 搬运线程块的共享内存"]
+    I -->|"③ 写入模型指定地址"| B["HBM · B 的缓存页 42"]
+    B -->|"④ 本轮读取"| Q["SM · Attention 用 Q 和 A、B、C 计算"]
+    B -.->|"⑤ 下一轮仍命中"| R["SM · Attention 用新的 Q 再算一次"]
+    classDef temp fill:#fef3c7,stroke:#d97706,color:#78350f
+    classDef work fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef kept fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef disk fill:#ede9fe,stroke:#7c3aed,color:#312e81
+    class S disk
+    class D,I temp
+    class B kept
+    class Q,R work
+```
+
+*橙色空间用完就能复用，绿色缓存页由推理框架管理。槽号和页号均为示例。图中采用本地 Pipelined 读取，省略硬件缓存。*
+
+**第一次解码，为什么要从槽 7 搬到页 42？** SSD 完成读取时，只保证这次成功读取的数据已经交到指定暂存槽。槽 7 很快还要接下一笔 I/O。搬运程序把 B 写到页 42，推理框架等搬运成功后，才可以让 Attention 按页表找到 B。
+
+**这算不算把数据补全？** 从模型的视角看，确实补齐了缺少的 B。A 和 C 不用重搬，三个地址也可以互不连续。即便这一层只需要 B 一页，两个独立程序仍需要一个能交接数据的地址。这就是写入显存的原因。
+
+**第二次解码省了什么？** 假设新查询仍选中 B，且页 42 没被淘汰。
+
+| 对 B 的操作 | 本轮缺页 | 下一轮命中 |
+|---|---|---|
+| 从 SSD 读到槽 7 | 需要 | 跳过 |
+| 搬运程序把 B 写入显存 | 需要 | 跳过 |
+| Attention 加载 B 参与计算 | 需要 | 仍然需要 |
+
+最后一行说的是程序发起加载。若 GPU 的 L2 缓存还保留着 B，加载可以从 L2 得到数据。仅凭调用两次 Attention，无法推断 HBM 芯片实际被读了两次。
+
+> 本文基于 2026-12-26 的[公开源码](https://github.com/MiniMax-AI/MFlashKV)，未独立跑分。上例假设调用方把目标地址设在 KV 池中。选页和淘汰策略由上层决定，详见[模型与两层前瞻](README.md)。
+
+## 2. B 在 SSD 里存在哪里，又是怎么出来的？
+
+B 断电后还能保存，靠的是 SSD 内部的 NAND 闪存。GPU 只需报出 B 的逻辑块地址。SSD 控制器负责查找对应的闪存位置，并通过 PCIe 把读出的数据送到槽 7。这个由设备直接读写内存的过程叫 DMA。
+
+NVMe 规定了读写命令和队列的格式。SSD 可有内部 DRAM/SRAM 缓冲，不等同于服务器 Host DRAM，也不能假定每个 SSD 都有独立 DRAM 芯片。
 
 ```mermaid
 flowchart LR
@@ -48,6 +80,13 @@ flowchart LR
 
 ## 3. SQ / CQ / Doorbell：谁在控制 SSD？
 
+沿用 B 页的例子。GPU 把“从哪个位置读、读多少、放进槽 7”写进提交队列（SQ），再写门铃寄存器（Doorbell）通知 SSD 取命令。SSD 把 **4 KiB 的 B 写进槽 7**，然后在完成队列（CQ）里留下命令编号和执行结果。GPU 看到成功记录后，就能确认是哪一笔读完成了。
+
+**SQ 放命令，CQ 放结果，两个队列都不装 B 的内容。** 要排查数据落在哪里，可以从提交命令里的 PRP 地址查起。
+
+<details>
+<summary>展开查看命令字段、队列容量和 4 KiB 页的计算</summary>
+
 NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存完成状态；数据缓冲区独立存在。Doorbell 是控制器 PCI BAR 暴露的寄存器，更新 SQ Tail 通知 SSD 有新命令，更新 CQ Head 则确认完成项已被消费。
 
 | 字段 / 资源 | 含义 |
@@ -59,6 +98,8 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 | Data Slot（4 KiB） | SSD DMA 写入或读取的实际 payload 缓冲区 |
 
 以 depth=256 为例：SQ 为 16 KiB、CQ 为 4 KiB、256 个数据 Slot 合计 1 MiB；一般每波最多提交 depth-1（255）个请求。不含队列对齐、额外控制结构、对端 NIC 队列等开销。MFlashKV 每条 IoRequest 固定传输 4 KiB，这是 I/O 粒度，不代表所有模型的整个 KV Block 天然都是 4 KiB。若 LBA=512 B，一个 4 KiB 请求需要 8 个 LBA；NVMe NLB 字段使用零基编码，即 7。
+
+</details>
 
 ```mermaid
 sequenceDiagram
@@ -89,7 +130,58 @@ sequenceDiagram
 
 传统 NVMe I/O 通常由 CPU 驱动提交与完成处理；MFlashKV 将这些运行时逻辑移到 GPU/AIV。CPU 仍需负责初始化、Target 驱动加载、内存注册、连接建立以及 Stream/Graph 调用等控制面工作。
 
-## 4. 四条真实的数据通路
+## 4. 为什么不用 Copy Engine，而选择经过 SM？
+
+可以让 GPU 的专用复制引擎（Copy Engine）把槽 7 直接复制到页 42。这样能省下搬运线程占用的 SM 资源。那为什么 MFlashKV 还要自己搬？
+
+关键在于**谁最先知道槽 7 已经就绪，以及该把它送到哪一页**。这里 GPU 上的程序已经在检查 CQ，也握有每个请求的目标地址。它可以就地安排一批离散页的复制。如果改由 CPU 动态安排，就要解决完成状态如何传回、地址列表如何提交，以及能否把多次小复制合并的问题。
+
+从主机内存读 B 时，4 KiB 数据跨过一次主机到 GPU 的 PCIe 链路。再从共享内存写到页 42 发生在 GPU 内部。多出来的是片上搬运和资源占用。实际收益取决于省下的调度时间能否抵消这部分开销。
+
+<details>
+<summary>展开对照 CUDA 源码，查看每个 Warp 如何搬一页</summary>
+
+CUDA Local 的 `finish_local()` 调用 `copy_slots()`，每个 Warp 读取一个 4 KiB Slot 至 Shared Memory，随后 `copy_page()` 写入 `scratch.requests[slot].address`。16 个 Warp 对应 512 线程，数据暂存区为 16 × 4 KiB = 64 KiB（实际资源占用还包括其他结构）。
+
+- Ampere / Ada：`cp.async.cg.shared.global`；
+- Hopper 及更新支持架构：`cp.async.bulk`（TMA 路径），通过 barrier 等待加载完成；
+- 最后通过 Warp 协作 Store 写入应用地址。
+
+[源码 local.cuh: copy_slots](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/local.cuh#L91-L134)。
+
+</details>
+
+```mermaid
+flowchart LR
+    subgraph CE["常规 Host 驱动拷贝"]
+      C1["Host DRAM"] -->|PCIe| C2["GPU Copy Engine"] --> C3["HBM"]
+      C0["CPU / Runtime"] -.->|安排拷贝| C2
+    end
+    subgraph SM["MFlashKV CUDA Local"]
+      S1["Host DRAM / HBM Slot"] --> S2["SM Shared Memory<br/>cp.async / TMA"] --> S3["应用 HBM"]
+      S0["GPU Kernel<br/>动态 Block ID、CQ、地址"] -.-> S2
+    end
+    classDef dram fill:#fef3c7,stroke:#d97706,color:#78350f;
+    classDef compute fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
+    classDef kv fill:#dcfce7,stroke:#16a34a,color:#14532d;
+    class C1,S1 dram;
+    class C0,C2,S0,S2 compute;
+    class C3,S3 kv;
+```
+
+*图 3：两种搬运控制方式。Shared Memory 中转不会额外产生一次跨 PCIe 的 payload 搬运，但会产生片上写读和 HBM Store。*
+
+Copy Engine 更适合大块连续的异步传输，通常不占用执行搬运指令的 SM；常规 Host API `cudaMemcpyAsync` 可以使用 Copy Engine，但具体路径由运行时及平台决定。常规动态 Host 驱动方案需要安排拷贝描述符，并不意味着任何 Copy Engine API 都必然逐请求同步 CPU。
+
+MFlashKV 的工程选择是让设备侧在运行时自主处理分散的 4 KiB SSD Block 与不连续的 HBM 地址，并直接把 I/O 完成状态转化为搬运操作；这有利于减少 Host 往返及保持 Graph 重放的动态请求能力。但会消耗 SM/Shared Memory、可能竞争 Attention 资源，不能未经 A/B 测试认定更快。
+
+特殊一致性约束：在 Ampere/Ada 的 Local HBM Staging 模式，`fence_hbm_reads()` 等待本波 CQE 后额外发出一条 NVMe Read，使 SSD 再从 GPU BAR1 获取 SQE，读取一个已成功请求的 LBA 至备用 Slot，以建立此前 DMA 写入的可见性。Hopper 及更新架构的 Local HBM 路径检查原生 incoming DMA writes ordering 能力。额外读不是业务 KV 需求。
+
+## 5. 换成 HBM 暂存，SSD 能直接写到页 42 吗？
+
+**当前 CUDA Local 仍要搬一次。** 把槽 7 从主机内存移到显存后，SSD 可以直接写 GPU，但写到的仍是槽 7。页 42 是调用方指定的另一个地址。只有让 SSD 直接写最终页，或让上层接管暂存页并延长其生命周期，才有机会省掉这次复制。后两种属于设计设想。
+
+下面对照四种路径，先看橙色的槽在哪里，再看谁负责送到绿色的目标页。
 
 ```mermaid
 flowchart TB
@@ -123,7 +215,7 @@ flowchart TB
     class A4,B4,C5,D3 kv;
 ```
 
-*图 3：公开后端的读数据逻辑路径。橙色为暂存区，绿色为应用最终设备内存；不表示实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。*
+*图 4：公开后端的读数据逻辑路径。橙色为暂存区，绿色为应用最终设备内存；不表示实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。*
 
 | 模式 | Target 暂存 | 最终搬运 | Host DRAM payload | 使用 NIC |
 |---|---|---|---|---|
@@ -132,7 +224,7 @@ flowchart TB
 | CUDA RoCE | 远端 DRAM 或可选 HBM | RDMA Read → 应用 HBM | 默认远端经过 | 是 |
 | Ascend 950 URMA | DRAM | UDMA → 对称 HBM | 是 | 同机 URMA/UDMA 端点，不等同 RoCE NIC |
 
-### 4.1 本地 CUDA：DRAM 与 HBM 暂存
+### 5.1 本地 CUDA：DRAM 与 HBM 暂存
 
 `mflashkv_target.ko` 负责创建/借用 NVMe 队列以及 DMA 地址映射。默认 DRAM 模式中，`src/cuda/local_host.cc::map_staging()` 将队列、数据区及 Doorbell 映射成 GPU 可访问地址（`mmap`、`cudaHostRegister`、`cudaHostGetDevicePointer`）。
 
@@ -147,7 +239,7 @@ flowchart TB
 - [target/mflashkv_target.c: hbm_map / DMA Slot 建立](https://github.com/MiniMax-AI/MFlashKV/blob/main/target/mflashkv_target.c#L451-L525)
 - [local.cuh: post_local / nvme_doorbell](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/local.cuh#L42-L70)
 
-### 4.2 远端 RoCE：两级 DMA，而不是 SSD 跨网络直接写 HBM
+### 5.2 远端 RoCE：两级 DMA，而不是 SSD 跨网络直接写 HBM
 
 计算侧 GPU 维护 NIC QP（Queue Pair），通过设备侧 RDMA 操作将 NVMe SQ 命令及 Doorbell 更新送到存储节点。SSD 从本机 SQ 取命令，将数据 DMA 到预注册的 Target Slot；计算侧随后主动 RDMA Read，将数据从远端 Slot 读取到调用者注册的 GPU 地址（`address + lkey`）。远端 CPU 不需为每个请求执行软件转发。
 
@@ -155,51 +247,17 @@ flowchart TB
 
 代码：[batch.cuh: post_roce / fetch_ready / finish_roce](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/batch.cuh)、[Target verbs MR 注册](https://github.com/MiniMax-AI/MFlashKV/blob/main/target/transport_verbs.h)。
 
-### 4.3 昇腾 950：AIV / UDMA
+### 5.3 昇腾 950：AIV / UDMA
 
 公开后端的 AIV（Vector Core）负责驱动 UDMA（设备侧 DMA 通信引擎）队列，CPU 侧 URMA Endpoint 导出 SQ、CQ、DRAM payload 和 MMIO Doorbell 段。SSD DMA 仍落在 Host DRAM，随后 UDMA 读取完成的 Slot 至注册的对称 HBM 目标页。官方示例使用两个 ACLSHMEM Rank，其中 Rank 0 拥有 Link。
 
 [Target README 的 Ascend / URMA](https://github.com/MiniMax-AI/MFlashKV/blob/main/target/README.md#ascend--urma) 明确拒绝 `hbm=1`。因此建议在昇腾 950 实际验证 UDMA 路径、CPU 内存带宽、NUMA、SSD IOPS、AIV 占用；910B/910C 需要独立验证设备侧传输和队列访问能力，不能外推。
 
-## 5. 为什么不用 Copy Engine，而选择经过 SM？
+## 6. 如果把搬运和 Attention 合并，能省掉写回吗？
 
-CUDA Local 的 `finish_local()` 调用 `copy_slots()`，每个 Warp 读取一个 4 KiB Slot 至 Shared Memory，随后 `copy_page()` 写入 `scratch.requests[slot].address`。16 个 Warp 对应 512 线程，数据暂存区为 16 × 4 KiB = 64 KiB（实际资源占用还包括其他结构）。
+如果 B 只使用一次，理论上可以让同一个线程块拿到 B 后立刻计算，算完就释放。这样需要改写 Attention，让它能等待 I/O、处理出错的页，并与已经命中的 A、C 合并计算。如果下一轮还需要 B，又没有保留可复用副本，就可能再次访问 SSD。
 
-- Ampere / Ada：`cp.async.cg.shared.global`；
-- Hopper 及更新支持架构：`cp.async.bulk`（TMA 路径），通过 barrier 等待加载完成；
-- 最后通过 Warp 协作 Store 写入应用地址。
-
-[源码 local.cuh: copy_slots](https://github.com/MiniMax-AI/MFlashKV/blob/main/src/cuda/local.cuh#L91-L134)。
-
-```mermaid
-flowchart LR
-    subgraph CE["常规 Host 驱动拷贝"]
-      C1["Host DRAM"] -->|PCIe| C2["GPU Copy Engine"] --> C3["HBM"]
-      C0["CPU / Runtime"] -.->|安排拷贝| C2
-    end
-    subgraph SM["MFlashKV CUDA Local"]
-      S1["Host DRAM / HBM Slot"] --> S2["SM Shared Memory<br/>cp.async / TMA"] --> S3["应用 HBM"]
-      S0["GPU Kernel<br/>动态 Block ID、CQ、地址"] -.-> S2
-    end
-    classDef dram fill:#fef3c7,stroke:#d97706,color:#78350f;
-    classDef compute fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;
-    classDef kv fill:#dcfce7,stroke:#16a34a,color:#14532d;
-    class C1,S1 dram;
-    class C0,C2,S0,S2 compute;
-    class C3,S3 kv;
-```
-
-*图 4：两种搬运控制方式。Shared Memory 中转不会额外产生一次跨 PCIe 的 payload 搬运，但会产生片上写读和 HBM Store。*
-
-Copy Engine 更适合大块连续的异步传输，通常不占用执行搬运指令的 SM；常规 Host API `cudaMemcpyAsync` 可以使用 Copy Engine，但具体路径由运行时及平台决定。常规动态 Host 驱动方案需要安排拷贝描述符，并不意味着任何 Copy Engine API 都必然逐请求同步 CPU。
-
-MFlashKV 的工程选择是让设备侧在运行时自主处理分散的 4 KiB SSD Block 与不连续的 HBM 地址，并直接把 I/O 完成状态转化为搬运操作；这有利于减少 Host 往返及保持 Graph 重放的动态请求能力。但会消耗 SM/Shared Memory、可能竞争 Attention 资源，不能未经 A/B 测试认定更快。
-
-特殊一致性约束：在 Ampere/Ada 的 Local HBM Staging 模式，`fence_hbm_reads()` 等待本波 CQE 后额外发出一条 NVMe Read，使 SSD 再从 GPU BAR1 获取 SQE，读取一个已成功请求的 LBA 至备用 Slot，以建立此前 DMA 写入的可见性。Hopper 及更新架构的 Local HBM 路径检查原生 incoming DMA writes ordering 能力。额外读不是业务 KV 需求。
-
-## 6. 已经搬到 SM，为什么还要写回 HBM？
-
-最本质的原因不是单纯补全数据，而是**I/O Kernel 与 Attention Kernel 的执行作用域和数据生命周期不同**。
+下面用更多页展示现有分离方案。判断能否省掉写回，先看哪一批线程要用这份数据、它们什么时候开始执行。
 
 ```mermaid
 flowchart TB
