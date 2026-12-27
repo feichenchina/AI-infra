@@ -209,9 +209,9 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 
 `submit_batches` 提交第一波，`finish_batches` 完成该波及剩余波次。模型可利用其间独立工作覆盖 I/O 延迟，前提是正确建立 Stream/Event/Graph 依赖。两层前瞻属于 MSA2 模型机制，并非底层 I/O 自动预测功能。
 
-![当前实现与两种优化设想的路径对比](assets/optimization-paths.svg)
+![两层前瞻中的 I/O 与计算重叠时序](assets/lookahead-timeline.svg)
 
-*Direct DMA 省去 staging copy；Fused Consume 尝试省去写回后再加载。两者优化目标不同，均需验证正确性与端到端收益。*
+*时间轴为概念示意。只有当 I/O 在目标层计算开始前完成，才能完全隐藏这部分等待。*
 
 实际关键路径应区分提前量与数据就绪时间。若 SSD/传输耗时超过可重叠计算窗口，剩余等待仍会进入 TPOT。SSD IOPS、尾延迟、HBM 命中率和每层 Miss 数是核心变量。
 
@@ -226,9 +226,9 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 | 批量 Copy Engine 对照 | 评估 SM 搬运资源竞争是否必要 | 动态描述符处理、离散页提交成本、与计算重叠能力 |
 | Ascend UDMA 路径验证 | 避免 Host 逐请求搬运/调度 | 先验证 950 的 DRAM→HBM，再独立评估 910C。不预设 SSD P2P 支持 |
 
-![两层前瞻中的 I/O 与计算重叠时序](assets/lookahead-timeline.svg)
+![当前实现与两种优化设想的路径对比](assets/optimization-paths.svg)
 
-*时间轴为概念示意。只有当 I/O 在目标层计算开始前完成，才能完全隐藏这部分等待。*
+*Direct DMA 省去 staging copy；Fused Consume 尝试省去写回后再加载。两者优化目标不同，均需验证正确性与端到端收益。*
 
 ### 验证矩阵
 
