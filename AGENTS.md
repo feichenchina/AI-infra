@@ -36,8 +36,15 @@ This file defines repository-wide guidance for AI agents and automated contribut
 - For benchmark charts, show metric units, workload, hardware/software configuration, and source. Do not create charts from unsupported or incomparable numbers.
 - Before committing, verify that Markdown and Mermaid fences are balanced, image links are valid where practical, diagrams are readable, and the GitHub-rendered structure is easy to scan.
 
-## Required structure for substantial technical documents
-Adapt the structure to the topic, but normally include:
+## Writing mechanism explainers
+- Open with the reader's hardest question and a direct answer. When adapting a conversation, preserve the reasoning behind follow-up questions. Remove chat filler.
+- Walk one concrete example through the common path before introducing variants. For a transfer, name the actor, source, destination, completion signal and next consumer. Follow the same item through reuse where relevant.
+- Explain why each surprising step exists and what would happen if it were removed. Separate protocol requirements from implementation choices. Show the cost as well as the benefit.
+- Use a compact, color-coded diagram near the explanation. Keep names consistent across prose and diagrams. Move field lists, architecture variants and low-level tuning details after the walkthrough or into expandable notes.
+- Read the opening in isolation. Can a new reader trace the example, explain the disputed step and predict the next request without opening the source? Revise until they can.
+
+## Coverage checklist for substantial technical documents
+Choose headings and order from the reader's questions. Check the following topics after drafting. Combine overlapping items and avoid repeating conclusions.
 1. **Executive summary:** key conclusions, recommended choice, and important caveats.
 2. **Problem and scope:** what is being solved and what is out of scope.
 3. **Concepts and architecture:** explain terminology, components, and their relationships with diagrams.
