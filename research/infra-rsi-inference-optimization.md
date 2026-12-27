@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-26  
+> **研究日期：** 2026-12-27  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -18,14 +18,16 @@
 |---|---|---|---|---|
 | **P0** | [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve) | 面向 Serving 的 Infra RSI 系统 | 多 Agent 双循环 + 受控修改 + 多级 Hot-Swap Runtime；覆盖 NVIDIA 与昇腾 | **主线深挖：架构、源码、热更新、跨硬件验证** |
 | **P1** | [InferRSI](https://github.com/InferMatrixLab/InferRSI) | 推理优化实验 Harness | 冻结实验协议、质量门禁、独立复测、知识库与实验记录 | 对照研究：如何让 RSI 结果可信、可复现 |
+| **P1** | [RSInfer](https://github.com/open-agent-infra/RSInfer) | RSI 原生 Serving Engine | 状态与逻辑分离、依赖驱动热更新、事务回滚 | NVIDIA 架构对照；昇腾适配待验证 |
 | **P2** | [ARSI](https://github.com/ARSI-LAB/ARSI) | 可插拔通用 RSI 框架 | Application / Policy / Plugin / Recipe 抽象，支持不同优化对象与策略 | 架构参考：如何平台化和扩展 |
 | **P2** | [Apple RSI-Inference Bench](https://github.com/apple-aiml-research/ml-rsi-inference-bench) | 长周期推理优化 Agent Benchmark | 覆盖模型适配、推理优化、回归修复，独立 verifier 评分 | 评测参考：如何衡量 Agent 的真实工程能力 |
 
-> P0–P2 是**本专题的研究投入顺序**，不是项目质量排名。四个项目承担的角色不同，不能只用 Star 数或单一性能数字横向排名。
+> P0–P2 是**本专题的研究投入顺序**，不是项目质量排名。各项目承担的角色不同，不能只用 Star 数或单一性能数字横向排名。
 
-### 这四个项目不是同一类东西
+### 这些项目不是同一类东西
 
 - **RedRSI-Serve：** 研究“怎样让推理服务在运行过程中快速、安全地尝试优化”。
+- **RSInfer：** 研究如何从引擎架构层面降低安全变更成本。
 - **InferRSI：** 研究“怎样把每轮实验做成可审计、可复测、可比较的证据链”。
 - **ARSI：** 研究“怎样把优化对象、策略、评估器和插件抽象成可组合框架”。
 - **Apple Benchmark：** 研究“怎样用真实工程任务检验 Agent 是否真的能改进推理系统”。
@@ -738,3 +740,55 @@ v0.30.0.post2 官方 Release Notes 明确记录两类修复：
 - [CATLASS v2.2.0 官方发布说明（2026-10-30）](https://www.hiascend.com/activities/dynamic-news/815)
 - [RedRSI-Serve 官方仓库](https://github.com/redai-studio/RedRSI-Serve)
 - [Apple RSI-Inference Bench 官方仓库与 License](https://github.com/apple-aiml-research/ml-rsi-inference-bench)
+
+## 2026-12-27 跟踪更新：RSI 原生引擎 RSInfer 与 InferRSI 多级筛选
+
+**结论：新增 RSInfer 为 P1 架构对照，RedRSI-Serve 仍为昇腾 + NVIDIA 的 P0 主线。** RSInfer 的论文初版发表于 12 月 3 日、v3 于 12 月 11 日修订，本轮首次纳入专题，并非今日发布。
+
+### RSInfer：从适配既有引擎转向原生可变更引擎
+
+[RSInfer](https://github.com/open-agent-infra/RSInfer)（Apache-2.0）公开 README 描述独立 Serving Engine、微内核和模块化包机制。与 RedRSI-Serve 对既有引擎增加热更新能力不同，RSInfer 将权重、KV Pool、通信器等驻留状态与可重载的调度、模型和 Kernel 逻辑分离，通过依赖分析确定最小变更范围、Graph 重捕获及流量排空要求，并以跨 Rank 事务控制提交与回滚。
+
+~~~mermaid
+flowchart LR
+    A["候选代码 / 配置"] --> B["core.deps 依赖分析"]
+    B --> C["Action Ladder 变更级别"]
+    C --> D["Prepare / 编译"]
+    D --> E["跨 Rank 提交或回滚"]
+    E --> F["Logic Units 重载"]
+    S["State Units：权重 / KV / 通信器"] --> F
+    F --> V["独立冷启动验收"]
+    classDef control fill:#dbeafe,stroke:#2563eb,color:#172554
+    classDef state fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef verify fill:#fef3c7,stroke:#d97706,color:#78350f
+    class A,B,C,D,E control
+    class S,F state
+    class V verify
+~~~
+
+图：依据项目 README 和论文归纳的逻辑关系；状态是否保留取决于变更类型，不表示所有修改均可无损热切换。
+
+| 对照维度 | RedRSI-Serve | RSInfer |
+|---|---|---|
+| 引擎路线 | 适配 SGLang / vLLM / vLLM-Ascend | 独立微内核与模块包 |
+| 变更决策 | 三层 Hot-Swap | 依赖图与七级 Action Ladder |
+| 状态管理 | 驻留权重及编译缓存 | 显式 State / Logic Unit 契约 |
+| 验收研究重点 | 多 Agent 调度、数值门禁 | 事务一致性、版本身份、冷启动复测 |
+| 昇腾证据 | 910C / 950DT 项目案例 | 本轮未找到 A2/A3/910/950 CANN 原生适配证据 |
+
+项目论文报告单 GPU 修改耗时 1.00–2.22 秒、四 GPU Graph 重载中位数 5.18 秒；这些是作者实验，不是本研究实测，也不是 TPOT。公开包目录包含 ds1017、CUDA/Triton Kernel、KV/GDN/SWA 状态与调度策略；不能因存在 TileLang 包就推断支持 NPU。包的第三方许可须逐项核验。
+
+### InferRSI v0.4.18：筛选与计量可信度
+
+12 月 25 日发布的预发布版（9fd7758）进一步完善 S0 静态精度检查（#1850）、MindIE S1 仿真与 S3 短测（#1886）、量化任务预测与热点短测（#1899）、S4 请求矩阵（#1875）及自适应采样和稳定前缀复核（#1911）。同时要求吞吐与保留窗口计数器核对（#1892），准确率与编译后的门禁核对（#1889）。这些是发布记录中的软件变化，不代表设备 campaign 已通过。
+
+**落地建议（工程推断）：** 在 910C/A3 与 950DT 分别建立固定任务，先静态检查、再短测、最后真实请求矩阵和独立复测；对热更新增加 Rank 部分失败、Graph 失效、KV 状态残留与冷启动一致性测试。RSInfer 的状态/逻辑分离和事务机制可作为 ACL Graph 适配设计参考，不建议直接移植 CUDA/NCCL 实现或将 GPU 数据外推至昇腾。
+
+### 本轮来源与核验边界
+
+- [RSInfer 官方仓库](https://github.com/open-agent-infra/RSInfer)、[论文 v3](https://arxiv.org/abs/2612.05815)、[官方包目录](https://github.com/open-agent-infra/rsinfer-packages)。
+- [InferRSI v0.4.18](https://github.com/InferMatrixLab/InferRSI/releases/tag/v0.4.18)。
+- [vLLM-Ascend Releases](https://github.com/vllm-project/vllm-ascend/releases)、[兼容矩阵](https://github.com/vllm-project/vllm-ascend/blob/main/docs/source/community/versioning_policy.md)：仍可见 v0.35.0rc1，未据此调整既有稳定基线。
+- [TileLang Releases](https://github.com/tile-ai/tilelang/releases)、[TileLang-Ascend Releases](https://github.com/tile-ai/tilelang-ascend/releases)：未见足以改变已有 PTO / dump 结论的新发布证据。
+- [CANN ops-transformer](https://gitcode.com/cann/ops-transformer) 可读取；CATLASS、ops-nn 上游页面本轮访问失败，不能确认其最新提交或许可证变化，不更新相关结论。
+- RedRSI-Serve、ARSI、Apple Benchmark 公开入口已复核；本轮未完成全部主线提交及许可证逐项复查，不将未确认变化写入结论。未运行 GPU/NPU 实验。
