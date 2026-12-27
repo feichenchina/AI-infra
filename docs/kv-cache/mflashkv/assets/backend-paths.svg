@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="610" viewBox="0 0 1440 610" role="img" aria-labelledby="t d">
+<title id="t">MFlashKV 后端数据路径比较</title><desc id="d">对比 CUDA Local DRAM/HBM staging、Ascend 950 URMA/UDMA，并注明远端 RoCE 路径。</desc>
+<defs>
+ <marker id="arr" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#52627A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <marker id="grn" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#16845B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#24364B" flood-opacity=".09"/></filter>
+ <style>
+ .title{font:700 27px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .sub{font:500 16px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .tag{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;letter-spacing:1px}
+ .h{font:700 20px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .p{font:500 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .small{font:600 13px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .white{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#fff}
+ .call{font:600 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#344563}
+ </style></defs><rect width="1440" height="610" rx="24" fill="#F7F9FC"/><text x="64" y="62" class="title">三类后端：数据最终怎样进入设备 HBM？</text><text x="64" y="92" class="sub">重点比较每种路径的暂存位置、跨设备传输主体和最终落点；这不是物理拓扑布线图。</text>
+<g filter="url(#sh)"><rect x="60" y="140" width="1320" height="108" rx="16" fill="#F1ECFF" stroke="#D8CCFF" stroke-width="1.5"/></g><text x="82" y="179" class="h">A · CUDA Local（默认 DRAM Staging）</text><text x="82" y="215" class="p">NVMe → PCIe DMA → Host DRAM Slot → GPU 读取 / SM Shared → 应用 HBM KV Pool</text>
+<g filter="url(#sh)"><rect x="60" y="270" width="1320" height="108" rx="16" fill="#EAF2FF" stroke="#C9DAFF" stroke-width="1.5"/></g><text x="82" y="309" class="h">B · CUDA Local（HBM Staging）</text><text x="82" y="345" class="p">NVMe → PCIe Peer DMA → GPU HBM Slot → SM Shared → 应用 HBM KV Pool；SQ / CQ 可映射在 HBM，Doorbell 仍是 MMIO</text>
+<g filter="url(#sh)"><rect x="60" y="400" width="1320" height="108" rx="16" fill="#E9F7F0" stroke="#BCE5CF" stroke-width="1.5"/></g><text x="82" y="439" class="h">C · Ascend 950 URMA / UDMA</text><text x="82" y="475" class="p">NVMe → PCIe DMA → Host DRAM Slot → UDMA 读取 → NPU 对称 HBM；公开 Target 文档不支持 hbm=1</text>
+<rect x="60" y="530" width="1320" height="48" rx="12" fill="#FFF5E8" stroke="#F0D6A8"/>
+<text x="84" y="560" class="call">远端 RoCE 是另一条路径：远端 SSD 先写入远端 Target Slot，再由计算侧 RDMA Read 拉到本地 GPU HBM；不要与同机 Local DMA 混为一谈。</text></svg>
