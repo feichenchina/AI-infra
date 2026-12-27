@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="590" viewBox="0 0 1440 590" role="img" aria-labelledby="t d">
+<title id="t">MFlashKV：SM 到 HBM 的 Kernel 交接</title><desc id="d">说明搬运 Kernel 与 Attention Kernel 之间的 Shared Memory 生命周期和 HBM 数据交接。</desc>
+<defs>
+ <marker id="arr" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#52627A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <marker id="grn" markerWidth="12" markerHeight="12" refX="9" refY="6" orient="auto"><path d="M1 1L10 6L1 11" fill="none" stroke="#16845B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
+ <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#24364B" flood-opacity=".09"/></filter>
+ <style>
+ .title{font:700 27px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .sub{font:500 16px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .tag{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;letter-spacing:1px}
+ .h{font:700 20px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#172B4D}
+ .p{font:500 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .small{font:600 13px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#52627A}
+ .white{font:700 14px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#fff}
+ .call{font:600 15px 'Inter','Noto Sans SC','Microsoft YaHei',sans-serif;fill:#344563}
+ </style></defs><rect width="1440" height="590" rx="24" fill="#F7F9FC"/><text x="64" y="62" class="title">为什么 KV 到了 SM，还要先写回 HBM？</text><text x="64" y="92" class="sub">关键不在“SM 能不能算”，而在数据到达时间、Q 就绪时间，以及不同 Kernel 的资源生命周期。</text>
+<rect x="54" y="126" width="1332" height="346" rx="18" fill="#fff" stroke="#DCE4EF"/>
+<text x="84" y="164" class="tag" fill="#A66A17">搬运阶段 · Q 可能尚未就绪</text>
+<g filter="url(#sh)"><rect x="90" y="195" width="250" height="112" rx="16" fill="#FFF5E8" stroke="#F0D6A8" stroke-width="1.5"/></g><text x="112" y="234" class="h">I/O Kernel</text><text x="112" y="270" class="p">等待 CQ / 检查状态</text><text x="112" y="295" class="p">把 B 搬入 SM Shared</text>
+<g filter="url(#sh)"><rect x="470" y="195" width="250" height="112" rx="16" fill="#EAF2FF" stroke="#C9DAFF" stroke-width="1.5"/></g><text x="492" y="234" class="h">SM Shared Memory</text><text x="492" y="270" class="p">B 暂时驻留</text><text x="492" y="295" class="p">属于当前 Thread Block</text>
+<g filter="url(#sh)"><rect x="850" y="195" width="250" height="112" rx="16" fill="#E9F7F0" stroke="#BCE5CF" stroke-width="1.5"/></g><text x="872" y="234" class="h">HBM KV Page 42</text><text x="872" y="270" class="p">跨 Kernel 可访问</text><text x="872" y="295" class="p">搬运完成后长期保留</text>
+<path d="M340 251H460M720 251H840" stroke="#52627A" stroke-width="3" marker-end="url(#arr)"/>
+<text x="400" y="232" text-anchor="middle" class="small">GPU Load</text><text x="780" y="232" text-anchor="middle" class="small">GPU Store</text>
+<path d="M975 307V354H595V382" fill="none" stroke="#16845B" stroke-width="2.5" marker-end="url(#grn)"/>
+<text x="786" y="345" text-anchor="middle" class="small">数据交接：稳定的 HBM 地址</text>
+<rect x="420" y="382" width="350" height="68" rx="14" fill="#EAF2FF" stroke="#C9DAFF"/>
+<text x="595" y="410" text-anchor="middle" class="h">Attention Kernel</text><text x="595" y="432" text-anchor="middle" class="p">Q 就绪后，重新读取 HBM 中的 B</text>
+<rect x="84" y="382" width="270" height="68" rx="14" fill="#FFF5E8" stroke="#F0D6A8"/><text x="219" y="410" text-anchor="middle" class="h">I/O Kernel 退出</text><text x="219" y="432" text-anchor="middle" class="p">Shared Memory 可被释放复用</text>
+<path d="M340 416H410" stroke="#52627A" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="850" y="382" width="450" height="68" rx="14" fill="#E9F7F0" stroke="#BCE5CF"/><text x="1075" y="410" text-anchor="middle" class="h">下一轮 Token</text><text x="1075" y="432" text-anchor="middle" class="p">若仍命中 Page 42：免 SSD 读取，但 Attention 仍要加载 KV</text>
+<rect x="54" y="496" width="1332" height="66" rx="14" fill="#fff" stroke="#DCE4EF"/>
+<text x="82" y="523" class="tag" fill="#16845B">关键结论</text><text x="82" y="546" class="call">Shared Memory 是 Thread Block 的临时工作区，不是跨 Kernel 的缓存；HBM 提供可复用地址与生命周期边界。写回不是为了凑齐整个上下文。</text></svg>
