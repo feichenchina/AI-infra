@@ -27,14 +27,35 @@ This file defines repository-wide guidance for AI agents and automated contribut
 - Define technical terms before relying on them. When comparing alternatives, explain the actual differences and trade-offs rather than merely listing features.
 - Include a short "结论 / 适用场景 / 不适用场景" section for substantial technical evaluations.
 
-## Visual communication (required for substantial technical documents)
-- A substantial architecture, workflow, system-design, comparative research, or implementation document MUST include meaningful visuals. A text-only document is not acceptable unless the subject genuinely has no useful visual representation; explain that exception briefly.
-- Include at least one architecture or component diagram and one execution/data-flow diagram when the document describes a system, pipeline, runtime, or multi-step workflow. Use Mermaid diagrams in Markdown so they render directly on GitHub.
-- Use sequence diagrams for interactions across agents, services, workers, devices, or control/data planes; use flowcharts for decision logic; use component diagrams for module boundaries; use tables for precise comparisons.
-- Add relevant real screenshots, hardware/product photos, profiler traces, benchmark charts, or source-code illustrations when they materially help the reader. Use stable, direct image URLs or repository-managed assets. Never invent image URLs, use broken links, or insert decorative stock images unrelated to the technical point.
-- Every image or diagram must have a clear purpose, a descriptive caption, and an explanation in the surrounding text. Diagrams must reflect the described implementation; label conceptual or inferred architecture as such.
-- For benchmark charts, show metric units, workload, hardware/software configuration, and source. Do not create charts from unsupported or incomparable numbers.
-- Before committing, verify that Markdown and Mermaid fences are balanced, image links are valid where practical, diagrams are readable, and the GitHub-rendered structure is easy to scan.
+## Visual communication and diagram design (required for substantial technical documents)
+
+A diagram is a core teaching tool, not decoration. The goal is to make the reader understand the system at a glance, not merely to turn prose into boxes and arrows.
+
+### Choose the right output format
+- **Use hand-designed SVG as the default for important architecture, data-path, component, hardware-topology, and comparison diagrams.** SVG gives precise control over layout, typography, grouping, color, spacing, callouts, and visual hierarchy. Store it under the topic's `assets/` directory and embed it in Markdown with a relative image link.
+- Use **PNG** when the visual is a screenshot, raster-only output, or a diagram whose rendering compatibility requires rasterization. Prefer high-resolution output suitable for desktop zoom.
+- Use **Mermaid selectively** for small, simple flowcharts, short sequence diagrams, and decision trees where automatic layout remains clear. Do not use Mermaid merely because it is convenient, and do not use it as the default for complex architecture or multi-lane data paths.
+- For editable collaborative diagrams, a source file from draw.io / diagrams.net may be retained alongside the exported SVG. The Markdown page should display the polished SVG, not a raw source file.
+- Do not use ASCII art or a large Mermaid graph as a substitute for a deliberately composed technical illustration.
+
+### Visual design rules
+- Every diagram must have one clear message and one reading direction. If a diagram tries to explain architecture, timing, memory placement, and performance trade-offs at once, split it into separate figures.
+- Group related components into clearly labeled regions or lanes. Distinguish control path, data path, compute path, storage, temporary buffers, and persistent/cache memory where relevant.
+- Use a consistent semantic color system across a document: for example, storage/persistence = violet, temporary staging = amber, compute/control = blue, reusable cache/output = green. Define colors by meaning and keep them consistent; do not color nodes arbitrarily.
+- Make the main path visually dominant. Use numbered steps, clear arrow direction, concise edge labels, and explicit start/end points. Use dashed lines only for optional, asynchronous, speculative, or next-iteration paths, and explain the meaning.
+- Use concise labels inside nodes. Put explanations, caveats, and examples in callouts or captions rather than overloading boxes with paragraphs.
+- Establish hierarchy with typography, whitespace, alignment, grouping, and restrained borders. Avoid tiny text, excessive rounded boxes, decorative icons, unnecessary gradients, crossing arrows, and dense node networks.
+- For sequence/timing diagrams, use lanes for participants, align events by time, distinguish request/data/completion signals, and show where waiting or overlap occurs.
+- For memory/data movement diagrams, explicitly identify source address, temporary buffer, destination address, who performs each transfer, and which hardware/resource is responsible.
+- For comparisons, use aligned panels with the same scale and visual grammar; make the changed dimension obvious.
+- A figure should remain understandable when viewed at normal desktop width. If labels require zooming to read, simplify or split it.
+
+### Quality and verification
+- Place each figure next to the explanation it teaches. Add a one-sentence caption that explains what to notice, not merely what the image depicts.
+- Use repository-relative asset paths. Ensure SVG is self-contained: no external fonts, scripts, remote images, or linked CSS. Provide sensible `viewBox`, accessible title/description, and legible fallback fonts.
+- Review the actual rendered image, not only its source. Check the GitHub preview or render the SVG locally; verify text clipping, overlap, arrowheads, contrast, aspect ratio, mobile/desktop readability, and relative sizing.
+- Do not claim a diagram was visually verified if only its source was inspected.
+- A substantial technical document should normally contain a small number of high-value, carefully composed figures rather than many low-quality diagrams. Every figure must earn its place.
 
 ## 把技术讨论写成能独立读懂的文章
 
