@@ -8,11 +8,33 @@ MFlashKV 解决的核心问题是：让加速器主动发起 NVMe 读写，并�
 
 *模式 A 的 SSD DMA 目标是 Host DRAM；模式 B 是 GPU HBM 暂存区；模式 C 先落到远端暂存区，再由计算侧通过 RoCE 拉取。*
 
-| 模式 | SSD 读出的第一落点 | 后续搬运 | 必须满足的硬件 / 软件约束 | 主要特点 |
-|---|---|---|---|---|
-| **A. 本地 DRAM Staging** | 本机 Host DRAM Slot | GPU 从 DRAM 读取，经 SM 搬到最终 HBM 页 | **硬件：**NVIDIA Ampere（SM80）或更新 GPU；本地 PCIe NVMe；GPU 能访问 SSD Doorbell。**软件：**x86-64 Linux；CUDA Toolkit ≥ 12.2；C++17；SSD Host 的 Linux Kernel Build Tree / Headers 必须与正在运行的 Kernel 匹配；系统页大小必须为 4096 B。**Kernel 版本：**Exclusive 模式没有统一的 5.10/5.15 最低版本声明，不能误写成固定门槛。 | 兼容性较好；多一次 Host→GPU 搬运 |
-| **B. 本地 HBM Staging** | 本机 GPU HBM Slot | GPU 再把暂存页搬到最终 HBM 页 | **在 A 的全部要求上增加：**GPU 驱动支持导出 DMA-BUF；SSD Host Target 能导入 DMA-BUF 并建立 SSD DMA 映射；SSD、GPU 与 PCIe Root / Switch 拓扑必须实际支持 Peer-to-Peer DMA（P2P），并正确配置 IOMMU / ACS。需要构建 CUDA HBM Target（`make target-hbm`），加载时设置 `hbm=1`，并运行 HBM helper 分配/导出对应 GPU 内存。**不是只要 GPU 有 HBM 就能用。** | SSD Peer DMA 绕过 Host DRAM；仍有 staging copy；受 PCIe 拓扑和 DMA-BUF 驱动能力限制 |
-| **C. 远端 RoCE** | SSD 所在节点的 DRAM（默认）；配置 HBM Target 时可落到远端 HBM | 计算节点通过 RDMA Read 拉到本地 GPU HBM | **硬件：**两端具备 RoCEv2 网络；SSD Host 需受支持的 RDMA NIC（当前 CUDA 路径为 mlx5）；Initiator GPU 为 Ampere 或更新；NIC 必须受 DOCA GPUNetIO Verbs 支持。**软件：**x86-64 Linux；CUDA Toolkit ≥ 12.2；DOCA 3.4；libibverbs / libmlx5 开发包；GPU Buffer 注册所需 GPUDirect RDMA Peer-Memory 支持。SSD Host 的 Target Kernel Module 还需匹配运行 Kernel 的 Build Tree / Headers，并使用 OFED Headers（默认）或匹配的 Kernel RDMA Headers。**Kernel 版本：**官方 CUDA RoCE 构建要求未给出统一最低版本。若远端 Target 选 HBM，还需满足 B 中的 DMA-BUF / P2P 条件。 | 跨节点传输；SSD 不直接跨网络写计算 GPU；额外受网络、RDMA 注册和远端 Target 约束 |
+| 模式 | SSD 读出的第一落点 | 后续搬运 | 主要特点 |
+|---|---|---|---|
+| **A. 本地 DRAM Staging** | 本机 Host DRAM Slot | GPU 从 DRAM 读取，经 SM 搬到最终 HBM 页 | 兼容性较好；多一次 Host→GPU 搬运 |
+| **B. 本地 HBM Staging** | 本机 GPU HBM Slot | GPU 再把暂存页搬到最终 HBM 页 | SSD Peer DMA 绕过 Host DRAM；仍有 staging copy |
+| **C. 远端 RoCE** | SSD 所在节点的 DRAM（默认）；也可配置远端 HBM | 计算节点通过 RDMA Read 拉到本地 GPU HBM | 跨节点传输；SSD 不直接跨网络写计算 GPU |
+
+### 三种模式的硬件与软件约束
+
+下面只列出**启用对应模式必须满足的条件**。A 是本地 CUDA 基线；B 在 A 的基础上增加 GPU 显存 Peer DMA 条件；C 则需要完整的 RoCE / GPUDirect RDMA 软件栈。
+
+| 约束项 | **A. DRAM Staging** | **B. HBM Staging** | **C. RoCE** |
+|---|---|---|---|
+| **GPU** | NVIDIA Ampere（SM80）或更新 | 同 A | NVIDIA Ampere（SM80）或更新 |
+| **主机架构 / OS** | x86-64 Linux | 同 A | x86-64 Linux |
+| **CUDA** | CUDA Toolkit ≥ 12.2；C++17 | 同 A | CUDA Toolkit ≥ 12.2；C++17 |
+| **NVMe / PCIe** | 本地 PCIe NVMe；GPU 必须能访问 SSD Doorbell | SSD、GPU 及 PCIe Root / Switch 拓扑必须支持 P2P DMA | SSD 位于 Target 节点；Target 侧需支持 NVMe DMA，Initiator 与 Target 之间有可用 RoCEv2 链路 |
+| **GPU 内存映射** | 不要求 SSD 直接映射 GPU HBM | GPU 驱动支持 DMA-BUF 导出；Target 驱动能够导入并建立 SSD DMA 映射 | GPUDirect RDMA Peer-Memory 支持，用于注册 Initiator GPU Buffer |
+| **RDMA / NIC** | 不需要 | 不需要 | RoCEv2 NIC；CUDA 路径要求 NIC 受 DOCA GPUNetIO Verbs 支持，使用 libibverbs、libmlx5 |
+| **额外软件** | 无额外 RDMA 依赖 | 构建 `target-hbm`；加载 Target 时设置 `hbm=1)，并运行 `target_hbm` helper | DOCA 3.4、libibverbs 和 libmlx5 开发文件；Target 使用 verbs 传输 |
+| **Kernel / Headers** | Target 模块必须使用与运行 Kernel 匹配的 Build Tree / Headers | 同 A；另需 GPU DMA-BUF 与 SSD DMA 映射驱动支持 | Target 模块需匹配运行 Kernel 的 Build Tree / Headers；verbs Target 默认使用 OFED Headers，也可指定匹配的 Kernel RDMA Headers |
+| **Kernel 最低版本** | Exclusive 模式未声明统一最低版本 | 未声明统一最低版本 | 未声明统一最低版本 |
+| **系统页大小** | 必须为 4096 B | 必须为 4096 B | SSD Target 主机必须为 4096 B |
+
+**读表注意：**
+- **B 是 A 的增强路径，不是“有 GPU HBM 就能用”。** 必须实测 SSD→GPU 的 PCIe P2P DMA，并确认 DMA-BUF 导出、导入和映射链路可用；IOMMU / ACS 配置及 PCIe 拓扑都可能影响结果。
+- **C 的 GPUDirect RDMA 发生在 NIC 与计算节点 GPU 之间。** SSD 仍先把数据写入 Target 节点的暂存区，再由 Initiator 通过 RDMA Read 拉取；若 Target 暂存区选择 HBM，还要额外满足 B 的 HBM Target 条件。
+- **不要把 Linux 5.15 或 6.8 写成 A/B/C 的通用门槛。** 这两个版本是 MFlashKV Shared 模式文档列出的特定要求；这里比较的是 Exclusive 本地路径与 CUDA RoCE 路径。
 
 > 模式 A/B 是 CUDA Local 的两种本地暂存路径；模式 C 是远端 RoCE 路径。HIP、MUSA 是不同加速器后端的实现，Ascend 950 UDMA 是另一种设备侧传输后端，不应把它们误当成上述三种模式的同一分类维度。
 
