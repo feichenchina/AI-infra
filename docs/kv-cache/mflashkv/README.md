@@ -14,7 +14,7 @@
 
 ## 专题导航
 
-- [NVMe → HBM 数据通路：SQ/CQ、DMA、SM 搬运与 Attention](nvme-hbm-data-path.md) —— 底层传输模式、KV 生命周期、源码与优化验证（2026-12-26）。
+- [NVMe → HBM 数据通路：三种模式与端到端请求生命周期](nvme-hbm-data-path.md) —— 先总览 DRAM Staging / HBM Staging / RoCE，再沿模式 A 把 SQ、CQ、DMA、SM 搬运和 Attention 串成一条完整请求链路；后续补充源码、平台边界与优化验证（2026-12-27）。
 
 ---
 
