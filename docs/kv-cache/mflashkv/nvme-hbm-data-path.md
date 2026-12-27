@@ -67,8 +67,6 @@ MFlashKV 的本地实现里，GPU 上的搬运程序已经在看 CQ，手里也�
 
 *两种路径都能把数据送入 HBM。差别在于由谁组织动态请求、谁掌握完成状态和目标页映射。*
 
-*两条路径都把 B 从主机送进显存。图中的 SM 路径增加了片上读写，B 跨主机到 GPU 的 PCIe 链路仍只有一次。*
-
 **究竟多了什么，省了什么？** 多占了 SM 执行资源和共享内存，可能挤占 Attention 的资源。省下的是把动态请求交回 CPU 再安排复制的工作。哪种更快要看页数、离散程度、批量提交成本和同时运行的计算。仅凭图中箭头的数量判断不了。
 
 ## 4. 可是 KV 已经在 SM 里了，顺手算掉不行吗？
@@ -166,9 +164,9 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 
 ## 6. 本地、远端 RoCE 和昇腾 950 的路径有什么区别？
 
-![搬运 Kernel 与 Attention Kernel 的数据交接](assets/kernel-handoff.svg)
+![CUDA Local 与 Ascend 后端的数据路径比较](assets/backend-paths.svg)
 
-*Shared Memory 属于当前 Thread Block；HBM 页提供跨 Kernel 的稳定交接位置。下一轮命中时可以免去 SSD 读取，但 Attention 仍需加载 KV。*
+*图中比较逻辑数据路径，不代表实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。远端 RoCE 的流程在下方单独说明。*
 
 *公开后端的读数据逻辑路径。橙色为暂存区，绿色为应用最终设备内存。不表示实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。*
 
@@ -211,11 +209,9 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 
 `submit_batches` 提交第一波，`finish_batches` 完成该波及剩余波次。模型可利用其间独立工作覆盖 I/O 延迟，前提是正确建立 Stream/Event/Graph 依赖。两层前瞻属于 MSA2 模型机制，并非底层 I/O 自动预测功能。
 
-![CUDA Local 与 Ascend 后端的数据路径比较](assets/backend-paths.svg)
+![当前实现与两种优化设想的路径对比](assets/optimization-paths.svg)
 
-*图中比较逻辑数据路径，不代表实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。远端 RoCE 的流程在图下方单独说明。*
-
-*模型与 I/O 重叠的概念时序，不代表所有波次都在第一波 Submit 后同时飞行。*
+*Direct DMA 省去 staging copy；Fused Consume 尝试省去写回后再加载。两者优化目标不同，均需验证正确性与端到端收益。*
 
 实际关键路径应区分提前量与数据就绪时间。若 SSD/传输耗时超过可重叠计算窗口，剩余等待仍会进入 TPOT。SSD IOPS、尾延迟、HBM 命中率和每层 Miss 数是核心变量。
 
@@ -233,8 +229,6 @@ NVMe Submission Queue（SQ）保存提交命令，Completion Queue（CQ）保存
 ![两层前瞻中的 I/O 与计算重叠时序](assets/lookahead-timeline.svg)
 
 *时间轴为概念示意。只有当 I/O 在目标层计算开始前完成，才能完全隐藏这部分等待。*
-
-*当前实现与两种优化设想对比。设想 B 不意味着可以忽略 SSD 完成语义或跨 Kernel 共享生命周期。*
 
 ### 验证矩阵
 
