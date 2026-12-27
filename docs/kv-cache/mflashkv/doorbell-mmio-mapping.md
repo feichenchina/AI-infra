@@ -21,21 +21,9 @@ SQ/CQ 保存的是命令描述符和完成状态，不是 4 KiB KV payload。真
 
 ### 一次提交的控制路径
 
-```text
-GPU Kernel
-   |
-   | 1. 写 SQE（命令描述符）
-   v
-GPU 可访问的 SQ 内存
-   |
-   | 2. 写 SQ Tail Doorbell（MMIO）
-   v
-NVMe SSD BAR0 / Doorbell Register
-   |
-   | 3. SSD 得知有新命令，读取 SQE
-   v
-NVMe Controller
-```
+![GPU 通过 SQ Tail Doorbell 通知 NVMe SSD，并由 SSD DMA 搬运 KV Payload](assets/doorbell-control-path.svg)
+
+图中上半部分是**控制路径**：GPU 把 SQE 写入 Submission Queue，再通过 BAR0 的 SQ Tail Doorbell 通知 SSD；下半部分是**数据路径**：SSD 从 NAND 读取 KV，并 DMA 写入 Host DRAM Slot，之后 GPU 再搬到最终 HBM Page。两条路径分开画，是因为 Doorbell 只传递通知，不承载 KV Payload。
 
 因此，Doorbell 解决的是**通知 SSD“有新命令”**，并不承载 KV 数据。
 
