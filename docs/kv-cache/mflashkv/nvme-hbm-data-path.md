@@ -159,18 +159,13 @@ hbm=1 需要 SSD、GPU、PCIe 拓扑、IOMMU/ACS 和驱动支持相应 peer DMA�
 
 ## 6. 代码入口、后端实现边界与昇腾路径
 
-![CUDA Local 与 Ascend 后端的数据路径比较](assets/backend-paths.svg)
+这一节不再重复三种模式的概念图，而是从实现角度补充：队列、暂存内存和设备侧传输分别由哪些组件创建、映射和驱动。模式 A/B 的逻辑差异见前文；这里重点看 CUDA Local 的内存映射、RoCE 的远端拉取，以及 Ascend 950 的 UDMA 边界。
 
-*图中比较逻辑数据路径，不代表实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。远端 RoCE 的流程在下方单独说明。*
-
-*公开后端的读数据逻辑路径。橙色为暂存区，绿色为应用最终设备内存。不表示实际 PCIe Root Complex、Switch、UB 和 NUMA 拓扑。*
-
-| 模式 | Target 暂存 | 最终搬运 | Host DRAM payload | 使用 NIC |
-|---|---|---|---|---|
-| CUDA Local 默认 | DRAM | SM/Shared Memory → HBM | 是 | 否 |
-| CUDA Local HBM | GPU HBM | SM/Shared Memory → 应用 HBM | 否 | 否 |
-| CUDA RoCE | 远端 DRAM 或可选 HBM | RDMA Read → 应用 HBM | 默认远端经过 | 是 |
-| Ascend 950 URMA | DRAM | UDMA → 对称 HBM | 是 | 同机 URMA/UDMA 端点，不等同 RoCE NIC |
+| 后端 | 设备侧执行者 | SSD / 远端数据暂存 | 到应用目标地址的动作 |
+|---|---|---|---|
+| CUDA Local | GPU Kernel / SM | 本机 DRAM 或 GPU HBM | SM Copy 到最终 HBM 页 |
+| CUDA RoCE | GPU Kernel + RNIC | SSD 所在节点的 DRAM，或支持时的 HBM | RDMA Read 到本地注册的 GPU 地址 |
+| Ascend 950 URMA | AIV + UDMA | Host DRAM | UDMA 到对称 HBM |
 
 ### 6.1 本地 CUDA：DRAM 与 HBM 暂存
 
