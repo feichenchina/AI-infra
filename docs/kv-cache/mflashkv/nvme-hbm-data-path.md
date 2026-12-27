@@ -2,22 +2,9 @@
 
 先看 NVIDIA 单机默认读路径。把最后一步 Attention 也画进去，就能看出最值得追问的地方。
 
-```mermaid
-flowchart TB
-    S["SSD 上的 B"] -->|"① SSD 控制器写入"| D["主机内存 DRAM · 临时槽 7"]
-    D -->|"② GPU 读取 4 KiB"| I["SM · 搬运线程块的共享内存"]
-    I -->|"③ 写入模型指定地址"| B["HBM · B 的缓存页 42"]
-    B -->|"④ 本轮读取"| Q["SM · Attention 用 Q 和 A、B、C 计算"]
-    B -.->|"⑤ 下一轮仍命中"| R["SM · Attention 用新的 Q 再算一次"]
-    classDef temp fill:#fef3c7,stroke:#d97706,color:#78350f
-    classDef work fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef kept fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef disk fill:#ede9fe,stroke:#7c3aed,color:#312e81
-    class S disk
-    class D,I temp
-    class B kept
-    class Q,R work
-```
+![MFlashKV 从 NVMe 到 HBM 再到 Attention 的数据路径](assets/nvme-hbm-overview.svg)
+
+*图中跟踪一页 4 KiB 的历史 KV，记作 B。紫色为持久化存储，橙色为暂存区，蓝色为 HBM 缓存，绿色为 Attention 消费阶段。Slot 7 和 Page 42 是示例编号。*
 
 *图中跟踪一页 4 KiB 的历史 KV，记作 B。橙色是临时空间，绿色是模型保留的缓存。槽 7 和页 42 是示例编号。虚线表示下一轮又选中了 B。*
 
