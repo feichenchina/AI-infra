@@ -136,3 +136,15 @@ Do not force irrelevant sections into a short note. For a substantial research d
 - Update the nearest directory index whenever adding or moving a document.
 - Keep commits focused and use concise conventional commit messages.
 - Before finishing, review the rendered Markdown mentally as a reader: check hierarchy, scanability, diagram usefulness, link quality, technical correctness, and whether an engineer can act on the information.
+
+## 聊天内容原文迁移（强制规范）
+
+当用户对已有聊天中的技术解答表示认可，并要求“写入 GitHub”“写入仓库”“写入”或类似操作时，默认任务是**忠实迁移该解答原文，而不是重新创作、总结或优化文章**。本节优先于上述文章组织、内容覆盖及图示重新设计的通用规范。
+
+- **正文原样保留：** 保持原聊天解答的标题、章节顺序、段落、表格、技术细节、示例、量化数据、参考资料和结论，不得自行压缩、删减、补充、重排或替换技术表述。
+- **图示忠实迁移：** 将原聊天中的全部彩色架构图、数据路径图、流程图、时序图和对比图转换为独立 SVG（必要时 PNG），保留原图布局、配色、中文标注、节点、箭头及信息量，并在正文对应位置嵌入。不得用重新设计的简化图、英文替代图、ASCII 图或 Mermaid 图替换原图。
+- **仅适配展示格式：** 将聊天展示组件转换为 GitHub 支持的 Markdown 和图像资源；只允许为避免文字遮挡、裁切等渲染问题做必要的非语义调整。保留原有参考链接；无法直接迁移的引用标记应说明。
+- **禁止静默纠错和扩展：** 如发现技术错误、事实疑点或有改进建议，应单独向用户说明，获得确认后再修改；未经明确要求，不新增章节、研究内容、验证方法或技术结论。
+- **提交前逐项核对：** 对照聊天原文检查章节、段落、表格、图示、数据、链接和结论，实际渲染每张图并检查可读性；确认未丢失任何正文信息或图示。提交范围仅限相关专题文档、图像资源及必要的索引条目，不改动无关文档。提交后核对仓库最终内容与待提交版本一致。
+
+只有用户明确要求重新组织、总结、扩写、纠错或重新绘图时，才可按指定范围执行内容改写。
