@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" font-family="Arial,sans-serif"><title>Illustrative reduce data path</title><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#475569"/></marker></defs><rect width="840" height="300" fill="#f8fafc"/><g font-size="20" text-anchor="middle" fill="#172554"><rect x="20" y="15" width="250" height="60" rx="5" fill="#ede9fe"/><text x="145" y="40">NPU 1 HBM</text><text x="145" y="64">[10, 20]</text><rect x="295" y="15" width="250" height="60" rx="5" fill="#ede9fe"/><text x="420" y="40">NPU 2 HBM</text><text x="420" y="64">[20, 40]</text><rect x="570" y="15" width="250" height="60" rx="5" fill="#ede9fe"/><text x="695" y="40">NPU 3 HBM</text><text x="695" y="64">[30, 60]</text><rect x="20" y="125" width="800" height="160" rx="6" fill="none" stroke="#94a3b8"/><text x="420" y="150">NPU 0</text><rect x="30" y="195" width="220" height="60" rx="5" fill="#dbeafe"/><text x="140" y="220">Local HBM</text><text x="140" y="245">[1, 2]</text><rect x="310" y="165" width="220" height="90" rx="5" fill="#ffedd5"/><text x="420" y="195">MS / CCUA</text><text x="420" y="225">SUM</text><rect x="590" y="195" width="220" height="60" rx="5" fill="#dcfce7"/><text x="700" y="220">Output HBM</text><text x="700" y="245">[61, 122]</text></g><g stroke="#475569" stroke-width="2" fill="none" marker-end="url(#a)"><path d="M145 75V100H420V165"/><path d="M420 75V165"/><path d="M695 75V100H420V165"/><path d="M250 225H310"/><path d="M530 225H590"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 280" font-family="Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" color="#1f2937" width="820" height="370"><title>Reduce 简化数据路径</title><rect width="620" height="280" fill="white"/>
+    <rect x="12" y="8" width="186" height="63" rx="6" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/>
+      <text x="105" y="31" font-size="14" text-anchor="middle" fill="currentColor">NPU 1 · HBM</text>
+      <text x="105" y="54" font-size="16" font-weight="bold" text-anchor="middle" fill="currentColor">[10, 20]</text>
+      <path d="M105 71 V90 H310 V110" stroke="#7c3aed" stroke-width="2" fill="none"/>
+<rect x="217" y="8" width="186" height="63" rx="6" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/>
+      <text x="310" y="31" font-size="14" text-anchor="middle" fill="currentColor">NPU 2 · HBM</text>
+      <text x="310" y="54" font-size="16" font-weight="bold" text-anchor="middle" fill="currentColor">[20, 40]</text>
+      <path d="M310 71 V90 H310 V110" stroke="#7c3aed" stroke-width="2" fill="none"/>
+<rect x="422" y="8" width="186" height="63" rx="6" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/>
+      <text x="515" y="31" font-size="14" text-anchor="middle" fill="currentColor">NPU 3 · HBM</text>
+      <text x="515" y="54" font-size="16" font-weight="bold" text-anchor="middle" fill="currentColor">[30, 60]</text>
+      <path d="M515 71 V90 H310 V110" stroke="#7c3aed" stroke-width="2" fill="none"/>
+    <text x="322" y="104" fill="#7c3aed" font-size="11">UB</text>
+    <rect x="12" y="112" width="596" height="160" rx="7" fill="#64748b" fill-opacity=".06" stroke="#94a3b8"/>
+    <text x="25" y="132" fill="currentColor" font-size="13" font-weight="bold">NPU 0</text>
+    <rect x="160" y="140" width="300" height="34" rx="5" fill="#7c3aed" fill-opacity=".14" stroke="#7c3aed"/>
+    <text x="310" y="162" fill="currentColor" text-anchor="middle" font-size="13">CCU 片上缓存 MS</text>
+    <rect x="25" y="190" width="135" height="55" rx="5" fill="#2563eb" fill-opacity=".13" stroke="#2563eb"/>
+    <text x="92" y="211" font-size="12" text-anchor="middle" fill="currentColor">本地 HBM</text>
+    <text x="92" y="231" font-size="15" text-anchor="middle" fill="currentColor">[1, 2]</text>
+    <rect x="205" y="190" width="210" height="55" rx="5" fill="#c2410c"/>
+    <text x="310" y="212" font-size="14" text-anchor="middle" fill="white">CCUA · SUM</text>
+    <text x="310" y="231" font-size="11" text-anchor="middle" fill="white">片上完成规约计算</text>
+    <rect x="460" y="190" width="135" height="55" rx="5" fill="#15803d" fill-opacity=".15" stroke="#15803d"/>
+    <text x="527" y="211" font-size="12" text-anchor="middle" fill="currentColor">写回 HBM</text>
+    <text x="527" y="231" font-size="15" font-weight="bold" text-anchor="middle" fill="currentColor">[61, 122]</text>
+    <path d="M310 174 V187 M160 217 H202 M415 217 H457" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrowccu)"/>
+    <defs><marker id="arrowccu" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#94a3b8"/></marker></defs>
+</svg>

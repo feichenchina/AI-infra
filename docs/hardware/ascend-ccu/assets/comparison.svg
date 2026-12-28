@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 300" font-family="Arial,sans-serif"><title>AIV versus CCU</title><rect width="840" height="300" fill="#f8fafc"/><g font-size="20" text-anchor="middle" fill="#172554"><text x="210" y="30">AIV communication</text><text x="630" y="30">CCU communication</text><rect x="25" y="50" width="370" height="48" rx="5" fill="#dcfce7"/><text x="210" y="80">Compute + communication</text><rect x="25" y="125" width="370" height="60" rx="5" fill="#fee2e2"/><text x="210" y="160">Shared Vector resources</text><rect x="445" y="50" width="175" height="48" rx="5" fill="#dcfce7"/><text x="532" y="80">Compute</text><rect x="635" y="50" width="180" height="48" rx="5" fill="#ffedd5"/><text x="725" y="80">Communication</text><rect x="445" y="125" width="175" height="60" rx="5" fill="#dcfce7"/><text x="532" y="160">AI Core</text><rect x="635" y="125" width="180" height="60" rx="5" fill="#ffedd5"/><text x="725" y="160">CCU</text><rect x="25" y="225" width="370" height="50" rx="5" fill="#dbeafe"/><text x="210" y="255">HBM / interconnect</text><rect x="445" y="225" width="370" height="50" rx="5" fill="#dbeafe"/><text x="630" y="255">HBM / interconnect</text></g><g stroke="#475569" stroke-width="2" fill="none"><path d="M210 98V125M210 185V225M532 98V125M725 98V125M532 185V225M725 185V225"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 390" font-family="Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" color="#1f2937" width="820" height="500"><title>传统 AIV 通信方式与 CCU 通信方式</title><rect width="640" height="390" fill="white"/>
+  <text x="20" y="24" fill="currentColor" font-size="16" font-weight="bold">传统 AIV 通信方式</text>
+  <g transform="translate(10 34)">
+    <rect x="10" y="5" width="280" height="35" rx="5" fill="#15803d"/>
+    <text x="150" y="27" fill="white" font-size="13" text-anchor="middle">模型计算任务</text>
+    <rect x="330" y="5" width="280" height="35" rx="5" fill="#c2410c"/>
+    <text x="470" y="27" fill="white" font-size="13" text-anchor="middle">集合通信任务</text>
+    <path d="M150 40 V53 H310 V68 M470 40 V53 H310" fill="none" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="160" y="68" width="300" height="36" rx="5" fill="#dc2626" fill-opacity=".14" stroke="#dc2626"/>
+    <text x="310" y="90" fill="#dc2626" font-size="14" font-weight="bold" text-anchor="middle">共享 AI Vector 资源</text>
+    <path d="M310 104 V118" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="160" y="118" width="300" height="32" rx="5" fill="#2563eb" fill-opacity=".15" stroke="#2563eb"/>
+    <text x="310" y="139" font-size="13" fill="currentColor" text-anchor="middle">HBM / 片上总线带宽竞争</text>
+  </g>
+  <path d="M10 200H630" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="20" y="225" fill="currentColor" font-size="16" font-weight="bold">CCU 通信方式</text>
+  <g transform="translate(10 232)">
+    <rect x="10" y="5" width="280" height="35" rx="5" fill="#15803d"/>
+    <text x="150" y="27" fill="white" font-size="13" text-anchor="middle">模型计算任务</text>
+    <rect x="330" y="5" width="280" height="35" rx="5" fill="#c2410c"/>
+    <text x="470" y="27" fill="white" font-size="13" text-anchor="middle">集合通信任务</text>
+    <path d="M150 40 V64 M470 40 V64" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="10" y="64" width="280" height="40" rx="5" fill="#15803d" fill-opacity=".13" stroke="#15803d"/>
+    <text x="150" y="89" fill="currentColor" font-size="13" text-anchor="middle">AI Cube / AI Vector</text>
+    <rect x="330" y="64" width="280" height="40" rx="5" fill="#ea580c" fill-opacity=".13" stroke="#ea580c"/>
+    <text x="470" y="89" fill="currentColor" font-size="13" text-anchor="middle">CCU 专用通信引擎</text>
+    <path d="M150 104 V120 M470 104 V120" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="10" y="120" width="280" height="32" rx="5" fill="#2563eb" fill-opacity=".15" stroke="#2563eb"/>
+    <text x="150" y="140" font-size="13" fill="currentColor" text-anchor="middle">HBM</text>
+    <rect x="330" y="120" width="280" height="32" rx="5" fill="#7c3aed" fill-opacity=".15" stroke="#7c3aed"/>
+    <text x="470" y="140" font-size="13" fill="currentColor" text-anchor="middle">片上缓存 / UB / HBM</text>
+  </g>
+</svg>

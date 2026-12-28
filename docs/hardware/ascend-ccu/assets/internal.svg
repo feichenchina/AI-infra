@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" font-family="Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" color="#1f2937" width="820" height="384"><title>CCU 功能模块示意</title><rect width="640" height="300" fill="white"/>
+    <rect x="15" y="8" width="610" height="282" rx="9" fill="#ea580c" fill-opacity=".04" stroke="#ea580c"/>
+    <text x="320" y="31" font-size="15" font-weight="bold" fill="#ea580c" text-anchor="middle">CCU 集合通信处理器</text>
+    <rect x="30" y="44" width="580" height="62" rx="5" fill="#2563eb" fill-opacity=".12" stroke="#2563eb"/>
+    <text x="320" y="68" fill="currentColor" font-weight="bold" font-size="15" text-anchor="middle">CCUM · 控制单元</text>
+    <text x="320" y="90" fill="currentColor" font-size="12" text-anchor="middle">任务解析 / 指令执行 / 循环控制 / 同步调度</text>
+    <path d="M320 106 V122" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="30" y="122" width="580" height="67" rx="5" fill="#15803d" fill-opacity=".12" stroke="#15803d"/>
+    <text x="320" y="147" fill="currentColor" font-weight="bold" font-size="15" text-anchor="middle">CCUA · 数据处理单元</text>
+    <text x="320" y="171" fill="currentColor" font-size="12" text-anchor="middle">数据传输 / Sum / Max / Min / Reduce</text>
+    <rect x="30" y="210" width="139" height="62" rx="5" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/>
+      <text x="99.5" y="235" text-anchor="middle" font-weight="bold" font-size="15" fill="currentColor">MS</text>
+      <text x="99.5" y="255" text-anchor="middle" font-size="12" fill="currentColor">4 KB 片上缓存</text>
+<rect x="177" y="210" width="139" height="62" rx="5" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/>
+      <text x="246.5" y="235" text-anchor="middle" font-weight="bold" font-size="15" fill="currentColor">GSA</text>
+      <text x="246.5" y="255" text-anchor="middle" font-size="12" fill="currentColor">地址寄存器</text>
+<rect x="324" y="210" width="139" height="62" rx="5" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/>
+      <text x="393.5" y="235" text-anchor="middle" font-weight="bold" font-size="15" fill="currentColor">Xn</text>
+      <text x="393.5" y="255" text-anchor="middle" font-size="12" fill="currentColor">通用寄存器</text>
+<rect x="471" y="210" width="139" height="62" rx="5" fill="#7c3aed" fill-opacity=".12" stroke="#7c3aed"/>
+      <text x="540.5" y="235" text-anchor="middle" font-weight="bold" font-size="15" fill="currentColor">CKE</text>
+      <text x="540.5" y="255" text-anchor="middle" font-size="12" fill="currentColor">同步寄存器</text>
+</svg>

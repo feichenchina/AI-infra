@@ -1,1 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 410" font-family="Arial,sans-serif"><title>CCU logical architecture and reduction path</title><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#475569"/></marker></defs><rect width="840" height="410" fill="#f8fafc"/><g font-size="20" text-anchor="middle" fill="#172554"><rect x="260" y="15" width="320" height="45" rx="6" fill="#bfdbfe"/><text x="420" y="44">HCCL · control / scheduling</text><rect x="20" y="85" width="800" height="310" rx="8" fill="none" stroke="#94a3b8"/><text x="420" y="112">Ascend 950 · logical view</text><rect x="40" y="135" width="350" height="100" rx="6" fill="#dcfce7" stroke="#16a34a"/><text x="215" y="170">AI Cube / AI Vector</text><text x="215" y="204">Model computation</text><rect x="450" y="135" width="350" height="100" rx="6" fill="#ffedd5" stroke="#ea580c"/><text x="625" y="164">CCU · CCUM / CCUA</text><text x="625" y="194">Move / Reduce / Sync</text><text x="625" y="220">MS temporary buffer</text><rect x="40" y="300" width="350" height="65" rx="6" fill="#dbeafe" stroke="#2563eb"/><text x="215" y="339">HBM · input / output</text><rect x="450" y="300" width="350" height="65" rx="6" fill="#ede9fe" stroke="#7c3aed"/><text x="625" y="339">UB · remote NPU</text></g><g stroke="#475569" stroke-width="2.5" fill="none" marker-end="url(#a)"><path d="M420 60V75H625V135"/><path d="M215 235V300"/><path d="M450 220H420V332H390"/><path d="M625 300V235"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 400" font-family="Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" color="#1f2937" width="820" height="482"><title>昇腾 950 CCU 逻辑架构示意图</title><rect width="680" height="400" fill="white"/>
+    <rect x="160" y="8" width="360" height="38" rx="6" fill="#64748b"/>
+    <text x="340" y="32" fill="white" font-size="15" text-anchor="middle">PyTorch / vLLM-Ascend</text>
+    <path d="M340 46 V65" stroke="#94a3b8" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="160" y="66" width="360" height="38" rx="6" fill="#2563eb"/>
+    <text x="340" y="90" fill="white" font-size="15" text-anchor="middle">HCCL 集合通信库</text>
+    <path d="M340 104 V124" stroke="#94a3b8" stroke-width="2" marker-end="url(#a)"/>
+    <rect x="15" y="125" width="650" height="227" rx="10" fill="#64748b" fill-opacity=".06" stroke="#94a3b8"/>
+    <text x="30" y="146" font-size="13" fill="currentColor" font-weight="bold">Ascend 950 NPU</text>
+    <rect x="30" y="157" width="620" height="32" rx="5" fill="#64748b" fill-opacity=".18" stroke="#94a3b8"/>
+    <text x="340" y="178" text-anchor="middle" font-size="13" fill="currentColor">TS / 系统任务调度器</text>
+    <rect x="30" y="203" width="295" height="135" rx="6" fill="#16a34a" fill-opacity=".08" stroke="#16a34a"/>
+    <text x="177" y="223" text-anchor="middle" fill="#16a34a" font-weight="bold" font-size="14">计算侧</text>
+    <rect x="43" y="235" width="126" height="39" rx="4" fill="#15803d"/>
+    <text x="106" y="259" fill="white" font-size="13" text-anchor="middle">AI Cube</text>
+    <rect x="181" y="235" width="130" height="39" rx="4" fill="#15803d"/>
+    <text x="246" y="259" fill="white" font-size="13" text-anchor="middle">AI Vector</text>
+    <rect x="43" y="285" width="268" height="39" rx="4" fill="#15803d" fill-opacity=".18" stroke="#15803d"/>
+    <text x="177" y="309" font-size="13" text-anchor="middle" fill="currentColor">AI CPU / 其他计算资源</text>
+    <rect x="350" y="203" width="300" height="135" rx="6" fill="#ea580c" fill-opacity=".08" stroke="#ea580c"/>
+    <text x="500" y="223" font-size="14" font-weight="bold" text-anchor="middle" fill="#ea580c">IO Die · 通信侧</text>
+    <rect x="365" y="233" width="270" height="57" rx="5" fill="#c2410c"/>
+    <text x="500" y="253" font-size="15" font-weight="bold" fill="white" text-anchor="middle">CCU</text>
+    <text x="500" y="275" font-size="11.5" fill="white" text-anchor="middle">数据搬运 / 规约 / 同步 / 控制</text>
+    <rect x="365" y="301" width="270" height="25" rx="4" fill="#7c3aed"/>
+    <text x="500" y="318" font-size="12" fill="white" text-anchor="middle">UB 通信接口</text>
+    <g stroke="#94a3b8" stroke-width="2" marker-end="url(#a)"><path d="M177 189 V202"/><path d="M500 189 V202"/><path d="M500 290 V299"/><path d="M500 326 V367"/></g>
+    <rect x="365" y="367" width="270" height="28" rx="5" fill="#7c3aed" fill-opacity=".15" stroke="#7c3aed"/>
+    <text x="500" y="386" fill="currentColor" text-anchor="middle" font-size="13">灵衢互联 → 其他 NPU</text>
+    <defs><marker id="a" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6Z" fill="#94a3b8"/></marker></defs>
+</svg>

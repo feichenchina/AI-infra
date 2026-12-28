@@ -6,4 +6,4 @@
 
 ## 专题索引
 
-- [昇腾 CCU：集合通信硬件卸载与推理优化](ascend-ccu/README.md)：CCU 架构、Reduce 数据路径、AIV 对比、TP/EP 推理及验证方法。
+- [昇腾 CCU：集合通信硬件卸载与推理优化](ascend-ccu/README.md)：CCU 架构、Reduce 数据路径、AIV 对比、TP/EP 推理及 NVIDIA 对应能力。
