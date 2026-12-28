@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="254" viewBox="0 0 820 254" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+  <title>CCU 对各并行策略的潜在收益</title>
+  <desc>并行策略 | 主要通信算子 | CCU 潜在收益；TP 张量并行 | AllReduce | 降低逐层通信时延；EP 专家并行 | AlltoAll / AlltoAllv | 降低 MoE Dispatch、Combine 开销；SP 序列并行 | AllGather、ReduceScatter | 提升计算通信重叠效率；DP 数据并行训练 | AllReduce | 降低梯度同步开销；PP 流水线并行 | Send / Recv | 需确认具体通信引擎支持情况</desc>
+  <rect x="0" y="0" width="185" height="44" fill="#1e3a8a"/>
+  <text x="14" y="27.5" font-size="16" font-weight="700" fill="#ffffff">并行策略</text>
+  <rect x="185" y="0" width="225" height="44" fill="#1d4ed8"/>
+  <text x="199" y="27.5" font-size="16" font-weight="700" fill="#ffffff">主要通信算子</text>
+  <rect x="410" y="0" width="410" height="44" fill="#15803d"/>
+  <text x="424" y="27.5" font-size="16" font-weight="700" fill="#ffffff">CCU 潜在收益</text>
+  <rect x="0" y="44" width="185" height="42" fill="#eff6ff"/>
+  <text x="14" y="70.5" font-size="16" font-weight="700" fill="#1e293b">TP 张量并行</text>
+  <rect x="185" y="44" width="225" height="42" fill="#ffffff"/>
+  <text x="199" y="70.5" font-size="16" font-weight="400" fill="#1e293b">AllReduce</text>
+  <rect x="410" y="44" width="410" height="42" fill="#f0fdf4"/>
+  <text x="424" y="70.5" font-size="16" font-weight="400" fill="#166534">降低逐层通信时延</text>
+  <rect x="0" y="86" width="185" height="42" fill="#eff6ff"/>
+  <text x="14" y="112.5" font-size="16" font-weight="700" fill="#1e293b">EP 专家并行</text>
+  <rect x="185" y="86" width="225" height="42" fill="#f8fafc"/>
+  <text x="199" y="112.5" font-size="16" font-weight="400" fill="#1e293b">AlltoAll / AlltoAllv</text>
+  <rect x="410" y="86" width="410" height="42" fill="#dcfce7"/>
+  <text x="424" y="112.5" font-size="16" font-weight="400" fill="#166534">降低 MoE Dispatch、Combine 开销</text>
+  <rect x="0" y="128" width="185" height="42" fill="#eff6ff"/>
+  <text x="14" y="154.5" font-size="16" font-weight="700" fill="#1e293b">SP 序列并行</text>
+  <rect x="185" y="128" width="225" height="42" fill="#ffffff"/>
+  <text x="199" y="154.5" font-size="16" font-weight="400" fill="#1e293b">AllGather、ReduceScatter</text>
+  <rect x="410" y="128" width="410" height="42" fill="#f0fdf4"/>
+  <text x="424" y="154.5" font-size="16" font-weight="400" fill="#166534">提升计算通信重叠效率</text>
+  <rect x="0" y="170" width="185" height="42" fill="#eff6ff"/>
+  <text x="14" y="196.5" font-size="16" font-weight="700" fill="#1e293b">DP 数据并行训练</text>
+  <rect x="185" y="170" width="225" height="42" fill="#f8fafc"/>
+  <text x="199" y="196.5" font-size="16" font-weight="400" fill="#1e293b">AllReduce</text>
+  <rect x="410" y="170" width="410" height="42" fill="#dcfce7"/>
+  <text x="424" y="196.5" font-size="16" font-weight="400" fill="#166534">降低梯度同步开销</text>
+  <rect x="0" y="212" width="185" height="42" fill="#eff6ff"/>
+  <text x="14" y="238.5" font-size="16" font-weight="700" fill="#1e293b">PP 流水线并行</text>
+  <rect x="185" y="212" width="225" height="42" fill="#ffffff"/>
+  <text x="199" y="238.5" font-size="16" font-weight="400" fill="#1e293b">Send / Recv</text>
+  <rect x="410" y="212" width="410" height="42" fill="#fff7ed"/>
+  <text x="424" y="238.5" font-size="16" font-weight="400" fill="#9a3412">需确认具体通信引擎支持情况</text>
+  <path d="M185 44V254" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M410 44V254" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 44H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 86H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 128H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 170H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 212H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <rect x=".5" y=".5" width="819" height="253" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

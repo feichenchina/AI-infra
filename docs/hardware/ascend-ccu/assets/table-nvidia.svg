@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="212" viewBox="0 0 820 212" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+  <title>昇腾与 NVIDIA 技术对应关系</title>
+  <desc>昇腾 | NVIDIA 近似对应能力；HCCL | NCCL；AI Core | SM；UB / 灵衢 | NVLink / NVSwitch 互联体系；CCU | NCCL Copy Engine Collective、NVLink SHARP 等部分通信卸载能力</desc>
+  <rect x="0" y="0" width="220" height="44" fill="#1d4ed8"/>
+  <text x="14" y="27.5" font-size="16" font-weight="700" fill="#ffffff">昇腾</text>
+  <rect x="220" y="0" width="600" height="44" fill="#166534"/>
+  <text x="234" y="27.5" font-size="16" font-weight="700" fill="#ffffff">NVIDIA 近似对应能力</text>
+  <rect x="0" y="44" width="220" height="42" fill="#eff6ff"/>
+  <text x="14" y="70.5" font-size="16" font-weight="700" fill="#1e293b">HCCL</text>
+  <rect x="220" y="44" width="600" height="42" fill="#f0fdf4"/>
+  <text x="234" y="70.5" font-size="16" font-weight="400" fill="#1e293b">NCCL</text>
+  <rect x="0" y="86" width="220" height="42" fill="#eff6ff"/>
+  <text x="14" y="112.5" font-size="16" font-weight="700" fill="#1e293b">AI Core</text>
+  <rect x="220" y="86" width="600" height="42" fill="#ecfdf5"/>
+  <text x="234" y="112.5" font-size="16" font-weight="400" fill="#1e293b">SM</text>
+  <rect x="0" y="128" width="220" height="42" fill="#eff6ff"/>
+  <text x="14" y="154.5" font-size="16" font-weight="700" fill="#1e293b">UB / 灵衢</text>
+  <rect x="220" y="128" width="600" height="42" fill="#f0fdf4"/>
+  <text x="234" y="154.5" font-size="16" font-weight="400" fill="#1e293b">NVLink / NVSwitch 互联体系</text>
+  <rect x="0" y="170" width="220" height="42" fill="#eff6ff"/>
+  <text x="14" y="196.5" font-size="16" font-weight="700" fill="#1e293b">CCU</text>
+  <rect x="220" y="170" width="600" height="42" fill="#ecfdf5"/>
+  <text x="234" y="196.5" font-size="16" font-weight="400" fill="#1e293b">NCCL Copy Engine Collective、NVLink SHARP 等部分通信卸载能力</text>
+  <path d="M220 44V212" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 44H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 86H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 128H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 170H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <rect x=".5" y=".5" width="819" height="211" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

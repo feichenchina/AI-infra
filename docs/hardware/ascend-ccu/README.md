@@ -12,6 +12,11 @@
 
 这里需要区分几个概念：
 
+![昇腾 CCU 与芯片组件的关系](assets/table-components.svg)
+
+<details>
+<summary>查看可复制的文本表格</summary>
+
 <table width="100%">
   <thead>
     <tr>
@@ -54,6 +59,8 @@
   </tbody>
 </table>
 
+</details>
+
 简单来说，**HCCL 决定怎么通信，CCU 负责执行通信，灵衢提供通信通道。**
 
 ## 二、为什么需要 CCU？
@@ -77,6 +84,11 @@ CCU 通过独立的硬件执行单元、片上缓存和专用指令集来解决�
 ![CCU 内部硬件架构](assets/internal.svg)
 
 *CCU 功能模块示意，非实际硬件连线图。*
+
+![CCU 内部硬件单元及作用](assets/table-internal.svg)
+
+<details>
+<summary>查看可复制的文本表格</summary>
 
 <table width="100%">
   <thead>
@@ -120,6 +132,8 @@ CCU 通过独立的硬件执行单元、片上缓存和专用指令集来解决�
   </tbody>
 </table>
 
+</details>
+
 **CCU 并不是一个简单的 DMA 搬运引擎，而是具有专用指令集、计算能力和逻辑控制能力的可编程通信处理器。**
 
 ## 四、CCU 如何执行 Reduce？
@@ -133,6 +147,11 @@ CCU 通过独立的硬件执行单元、片上缓存和专用指令集来解决�
 CCU 可以直接将远端数据读取到片上 MS 缓存，与本地数据完成规约，再将结果写回 HBM，减少中间结果反复写入 HBM 的开销。
 
 ## 五、CCU、AIV、AICPU 通信有什么区别？
+
+![AICPU、AIV、CCU 通信机制对比](assets/table-communication.svg)
+
+<details>
+<summary>查看可复制的文本表格</summary>
 
 <table width="100%">
   <thead>
@@ -189,9 +208,16 @@ CCU 可以直接将远端数据读取到片上 MS 缓存，与本地数据完成
   </tbody>
 </table>
 
+</details>
+
 ## 六、CCU 对大模型推理有什么价值？
 
 CCU 支持 AllReduce、ReduceScatter、AllGather、AlltoAll、AlltoAllv、Broadcast 等集合通信操作。
+
+![CCU 对各并行策略的潜在收益](assets/table-inference.svg)
+
+<details>
+<summary>查看可复制的文本表格</summary>
 
 <table width="100%">
   <thead>
@@ -230,6 +256,8 @@ CCU 支持 AllReduce、ReduceScatter、AllGather、AlltoAll、AlltoAllv、Broadc
   </tbody>
 </table>
 
+</details>
+
 对于 DeepSeek 这类 MoE 模型，我认为尤其值得关注以下三个方向：
 
 **1. TP AllReduce 低时延优化**
@@ -247,6 +275,11 @@ AI Core 执行 Attention 或 FFN 计算的同时，CCU 执行满足依赖条件�
 不过，硬件支持 CCU 不代表所有 HCCL 算子都默认使用 CCU，实际收益还取决于 CANN 版本、通信算法、消息大小、物理拓扑及通信引擎选择策略。
 
 ## 七、CCU 与 NVIDIA 技术的对应关系
+
+![昇腾与 NVIDIA 技术对应关系](assets/table-nvidia.svg)
+
+<details>
+<summary>查看可复制的文本表格</summary>
 
 <table width="100%">
   <thead>
@@ -274,6 +307,8 @@ AI Core 执行 Attention 或 FFN 计算的同时，CCU 执行满足依赖条件�
     </tr>
   </tbody>
 </table>
+
+</details>
 
 CCU 在 NVIDIA 体系中没有完全一一对应的组件。Copy Engine 偏向数据搬运，SHARP 偏向网络内规约，而 CCU 将通信控制、搬运、同步及规约能力集成到了 NPU 的专用硬件单元中。
 

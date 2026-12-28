@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="338" viewBox="0 0 820 338" font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+  <title>AICPU、AIV、CCU 通信机制对比</title>
+  <desc>对比项 | AICPU 通信 | AIV 通信 | CCU 通信；任务组织 | AI CPU | AI Vector | 专用 CCU；数据搬运 | 调度通信硬件 | Vector 参与 | CCU 调度；规约计算 | 依赖相关硬件 | Vector 参与 | CCUA；占用 Vector 资源 | 通常不直接占用 | 是 | 否；独立通信缓存 | 非 CCU MS | 非 CCU MS | 支持；计算通信并行 | 支持 | 存在资源竞争 | 资源隔离程度更高；通信调度 | 软件参与较多 | 核上程序 | 专用指令执行</desc>
+  <rect x="0" y="0" width="180" height="44" fill="#334155"/>
+  <text x="14" y="27.5" font-size="16" font-weight="700" fill="#ffffff">对比项</text>
+  <rect x="180" y="0" width="210" height="44" fill="#2563eb"/>
+  <text x="194" y="27.5" font-size="16" font-weight="700" fill="#ffffff">AICPU 通信</text>
+  <rect x="390" y="0" width="200" height="44" fill="#15803d"/>
+  <text x="404" y="27.5" font-size="16" font-weight="700" fill="#ffffff">AIV 通信</text>
+  <rect x="590" y="0" width="230" height="44" fill="#c2410c"/>
+  <text x="604" y="27.5" font-size="16" font-weight="700" fill="#ffffff">CCU 通信</text>
+  <rect x="0" y="44" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="70.5" font-size="16" font-weight="700" fill="#1e293b">任务组织</text>
+  <rect x="180" y="44" width="210" height="42" fill="#ffffff"/>
+  <text x="194" y="70.5" font-size="16" font-weight="400" fill="#1e293b">AI CPU</text>
+  <rect x="390" y="44" width="200" height="42" fill="#ffffff"/>
+  <text x="404" y="70.5" font-size="16" font-weight="400" fill="#1e293b">AI Vector</text>
+  <rect x="590" y="44" width="230" height="42" fill="#fff7ed"/>
+  <text x="604" y="70.5" font-size="16" font-weight="400" fill="#9a3412">专用 CCU</text>
+  <rect x="0" y="86" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="112.5" font-size="16" font-weight="700" fill="#1e293b">数据搬运</text>
+  <rect x="180" y="86" width="210" height="42" fill="#f8fafc"/>
+  <text x="194" y="112.5" font-size="16" font-weight="400" fill="#1e293b">调度通信硬件</text>
+  <rect x="390" y="86" width="200" height="42" fill="#f8fafc"/>
+  <text x="404" y="112.5" font-size="16" font-weight="400" fill="#1e293b">Vector 参与</text>
+  <rect x="590" y="86" width="230" height="42" fill="#ffedd5"/>
+  <text x="604" y="112.5" font-size="16" font-weight="400" fill="#9a3412">CCU 调度</text>
+  <rect x="0" y="128" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="154.5" font-size="16" font-weight="700" fill="#1e293b">规约计算</text>
+  <rect x="180" y="128" width="210" height="42" fill="#ffffff"/>
+  <text x="194" y="154.5" font-size="16" font-weight="400" fill="#1e293b">依赖相关硬件</text>
+  <rect x="390" y="128" width="200" height="42" fill="#ffffff"/>
+  <text x="404" y="154.5" font-size="16" font-weight="400" fill="#1e293b">Vector 参与</text>
+  <rect x="590" y="128" width="230" height="42" fill="#fff7ed"/>
+  <text x="604" y="154.5" font-size="16" font-weight="400" fill="#9a3412">CCUA</text>
+  <rect x="0" y="170" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="196.5" font-size="16" font-weight="700" fill="#1e293b">占用 Vector 资源</text>
+  <rect x="180" y="170" width="210" height="42" fill="#f8fafc"/>
+  <text x="194" y="196.5" font-size="16" font-weight="400" fill="#1e293b">通常不直接占用</text>
+  <rect x="390" y="170" width="200" height="42" fill="#f8fafc"/>
+  <text x="404" y="196.5" font-size="16" font-weight="400" fill="#1e293b">是</text>
+  <rect x="590" y="170" width="230" height="42" fill="#ffedd5"/>
+  <text x="604" y="196.5" font-size="16" font-weight="400" fill="#9a3412">否</text>
+  <rect x="0" y="212" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="238.5" font-size="16" font-weight="700" fill="#1e293b">独立通信缓存</text>
+  <rect x="180" y="212" width="210" height="42" fill="#ffffff"/>
+  <text x="194" y="238.5" font-size="16" font-weight="400" fill="#1e293b">非 CCU MS</text>
+  <rect x="390" y="212" width="200" height="42" fill="#ffffff"/>
+  <text x="404" y="238.5" font-size="16" font-weight="400" fill="#1e293b">非 CCU MS</text>
+  <rect x="590" y="212" width="230" height="42" fill="#fff7ed"/>
+  <text x="604" y="238.5" font-size="16" font-weight="400" fill="#9a3412">支持</text>
+  <rect x="0" y="254" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="280.5" font-size="16" font-weight="700" fill="#1e293b">计算通信并行</text>
+  <rect x="180" y="254" width="210" height="42" fill="#f8fafc"/>
+  <text x="194" y="280.5" font-size="16" font-weight="400" fill="#1e293b">支持</text>
+  <rect x="390" y="254" width="200" height="42" fill="#f8fafc"/>
+  <text x="404" y="280.5" font-size="16" font-weight="400" fill="#1e293b">存在资源竞争</text>
+  <rect x="590" y="254" width="230" height="42" fill="#ffedd5"/>
+  <text x="604" y="280.5" font-size="16" font-weight="400" fill="#9a3412">资源隔离程度更高</text>
+  <rect x="0" y="296" width="180" height="42" fill="#f1f5f9"/>
+  <text x="14" y="322.5" font-size="16" font-weight="700" fill="#1e293b">通信调度</text>
+  <rect x="180" y="296" width="210" height="42" fill="#ffffff"/>
+  <text x="194" y="322.5" font-size="16" font-weight="400" fill="#1e293b">软件参与较多</text>
+  <rect x="390" y="296" width="200" height="42" fill="#ffffff"/>
+  <text x="404" y="322.5" font-size="16" font-weight="400" fill="#1e293b">核上程序</text>
+  <rect x="590" y="296" width="230" height="42" fill="#fff7ed"/>
+  <text x="604" y="322.5" font-size="16" font-weight="400" fill="#9a3412">专用指令执行</text>
+  <path d="M180 44V338" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M390 44V338" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M590 44V338" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 44H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 86H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 128H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 170H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 212H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 254H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <path d="M0 296H820" fill="none" stroke="#d7e2ee" stroke-width="1"/>
+  <rect x=".5" y=".5" width="819" height="337" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>
