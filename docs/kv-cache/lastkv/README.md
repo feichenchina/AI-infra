@@ -85,19 +85,19 @@ $$
 Attention 的核心公式为：
 
 $$
-O_l=\operatorname{Softmax}\left(\frac{Q_lK_l^T}{\sqrt{d_k}}\right)V_l
+O_l=\mathrm{Softmax}\left(\frac{Q_lK_l^T}{\sqrt{d_k}}\right)V_l
 $$
 
 对于第一层 Attention，原本应该执行：
 
 $$
-O_1=\operatorname{Softmax}\left(\frac{Q_1K_1^T}{\sqrt{d_k}}\right)V_1
+O_1=\mathrm{Softmax}\left(\frac{Q_1K_1^T}{\sqrt{d_k}}\right)V_1
 $$
 
 如果直接采用 LastKV 的历史缓存共享机制，就会变成：
 
 $$
-O'_1=\operatorname{Softmax}\left(\frac{Q_1K_4^T}{\sqrt{d_k}}\right)V_4
+O'_1=\mathrm{Softmax}\left(\frac{Q_1K_4^T}{\sqrt{d_k}}\right)V_4
 $$
 
 这里暂时只考虑远端历史 KV，忽略当前 Chunk 和过渡 Chunk。
