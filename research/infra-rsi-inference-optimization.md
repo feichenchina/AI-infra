@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-27  
+> **研究日期：** 2026-12-31  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -792,3 +792,38 @@ flowchart LR
 - [TileLang Releases](https://github.com/tile-ai/tilelang/releases)、[TileLang-Ascend Releases](https://github.com/tile-ai/tilelang-ascend/releases)：未见足以改变已有 PTO / dump 结论的新发布证据。
 - [CANN ops-transformer](https://gitcode.com/cann/ops-transformer) 可读取；CATLASS、ops-nn 上游页面本轮访问失败，不能确认其最新提交或许可证变化，不更新相关结论。
 - RedRSI-Serve、ARSI、Apple Benchmark 公开入口已复核；本轮未完成全部主线提交及许可证逐项复查，不将未确认变化写入结论。未运行 GPU/NPU 实验。
+
+
+## 2026-12-31 跟踪更新：Triton Ascend 回归修复与昇腾算子 RSI
+
+**结论：** Triton Ascend 3.6.0.post4 应纳入 DeepSeek 推理性能回归对照；新增 AscendLLM 作为算子技能自进化研究对象（论文证据），核心 RSI 项目优先级不变。
+
+| 项目 | 一手证据 | 研究价值与边界 |
+|---|---|---|
+| Triton Ascend 3.6.0.post4 | 12 月 28 日发布，commit 4bf447f；修复 FLA 算子适配与 vLLM-Ascend DeepSeek 场景性能退化 | 已发布的软件修复说明；没有本轮独立性能数据 |
+| AscendLLM | 论文 arXiv:2612.09625，采用并行搜索、CPU 仿真、NPU 验证及技能迭代 | 关注 Ascend C 生成、技能与元技能演进；论文称代码和数据将发布，尚未核验源码与许可证 |
+| EvoInf | 无问芯穹 12 月 21 日官方公告，描述 12 月 17 日发布 EvoKernel、EvoInfer、EvoEngine 及昇腾 Day-0 适配 | 项目方报告，不代表三个公开仓库在所有昇腾型号均可复现；分别跟踪算子、服务、专用引擎路线 |
+
+### Triton Ascend 3.6.0.post4 兼容边界
+
+| 产品 | CANN 版本 |
+|---|---|
+| Atlas A2 / A3 | 9.0.0、9.1.0、9.2.0、9.3.0 |
+| Ascend 950PR / 950DT | 9.1.0、9.2.0、9.3.0 |
+
+发布矩阵还列出 TorchNPU 2.10.0.post8 / 2.13.0.post1、SHMEM v1.9.0、Python 3.10–3.14。矩阵不证明每个功能在每种组合均可用，经典 910 不在该表中。
+
+### 落地建议（工程推断）
+
+1. **冻结基线：** 在 910C/A3 与 950DT 分别固定 DeepSeek 模型、vLLM-Ascend commit、CANN Ops 包、并行配置和请求轨迹。
+2. **隔离变量：** 在依赖兼容前提下对比 Triton Ascend post3/post4，记录编译结果、FLA 正确性、TTFT、TPOT、吞吐及 Profile；不能将整个软件栈升级收益归因于 Triton。
+3. **技能验证：** 借鉴 AscendLLM 的技能演进设计，在独立保留任务上比较启用与禁用技能的正确率、搜索成本和性能，避免将训练任务上的收益外推到服务端。
+4. **成果交付：** 分别跟踪 [EvoKernel](https://github.com/infinigence/EvoInf-EvoKernel)、[EvoInfer](https://github.com/infinigence/EvoInf-EvoInfer)、[EvoEngine](https://github.com/infinigence/EvoInf-EvoEngine) 的源码、许可证与芯片专属复现脚本；未核验组合不进入支持矩阵。
+
+### 来源与限制
+
+- [Triton Ascend 官方 Releases](https://github.com/triton-lang/triton-ascend/releases)
+- [AscendLLM 论文](https://arxiv.org/abs/2612.09625)
+- [EvoInf 官方公告（2026-12-21）](https://www.infinigence-ai.com/news-updates/271.html)
+
+本轮未运行设备实验。CANN ops-nn、ops-transformer、CATLASS 及 InferRSI Releases 页面访问失败；其他既有项目的全部主线 Diff 与许可证未完成逐项复核，不据此认定无变化。此前待核验的 AscendRSI、KernelRank 等不在本轮直接晋升。
