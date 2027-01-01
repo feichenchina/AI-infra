@@ -1,6 +1,6 @@
 # RSI 专项研究：让推理系统具备可验证的自我改进能力
 
-> **研究日期：** 2026-12-31  
+> **研究日期：** 2027-01-01  
 > **研究范围：** 面向 LLM Serving 的 Infrastructure Recursive Self-Improvement（Infra RSI）  
 > **重点硬件生态：** NVIDIA GPU、华为昇腾 NPU  
 > **核心案例：** RedRSI-Serve  
@@ -11,6 +11,8 @@
 ## 0. 先给结论：应该研究什么，为什么
 
 **首要研究对象是 [RedRSI-Serve](https://github.com/redai-studio/RedRSI-Serve)，优先推荐 NVIDIA + 昇腾双生态。** 它把多 Agent 优化流程与 Serving Runtime 的快速验证机制放在同一个系统中，公开提供 SGLang、vLLM、vLLM-Ascend 的适配实现，并给出 NVIDIA Hopper 与昇腾 910C / 950DT 场景材料。它最值得研究的不是 README 中的某个 speedup 数字，而是：**Agent 如何在真实推理服务上提出修改、隔离执行、快速热更新、验证数值正确性，再决定接受还是回滚。**
+
+**最新后端判断（2027-01-01）：** vLLM-Ascend v0.35.0rc2 已发布，优先作为隔离实验候选，重点验证 MegaMoE 同步、EPLB 迁移、DeepSeek 首请求与 950DT FlashMLA；详见文末跟踪更新。
 
 ### 研究项目优先级
 
@@ -827,3 +829,41 @@ flowchart LR
 - [EvoInf 官方公告（2026-12-21）](https://www.infinigence-ai.com/news-updates/271.html)
 
 本轮未运行设备实验。CANN ops-nn、ops-transformer、CATLASS 及 InferRSI Releases 页面访问失败；其他既有项目的全部主线 Diff 与许可证未完成逐项复核，不据此认定无变化。此前待核验的 AscendRSI、KernelRank 等不在本轮直接晋升。
+
+
+## 2027-01-01 跟踪更新：vLLM-Ascend rc2 与运行时回归门禁
+
+**结论：** 2026-12-30 发布的 v0.35.0rc2（1a362d6）替代 rc1 成为本专题优先考察的 0.35 实验候选，不改变稳定生产基线或 RSI 核心项目排序。官方明确本次不新增模型。以下为发布说明证据，非独立真机复测。
+
+### 依赖锁定
+
+| 组件 | rc2 官方组合 |
+|---|---|
+| vLLM / vLLM-Ascend | 0.35.0 / 0.35.0rc2 |
+| CANN 基础镜像 | 9.3.0_20261222201300 |
+| ops-transformer | 9.3.0，20261217 构建，按 A2/A3/A5 选包 |
+| PyTorch / torch_npu | 2.13.0+cpu / 2.13.0.post1+dev20261216 |
+| Triton Ascend | 3.6.0+dev20261215 |
+| Mooncake Transfer Engine NPU | 0.3.14.post1 |
+| memfabric-hybrid / memcache-hybrid | 1.3.1 / 1.3.1 |
+| A5 预编译算子与 JIT cache | p3，匹配上述 CANN 基础镜像 |
+
+基础镜像和算子包的构建日期不同是官方指定组合，算子包调整涉及内存泄漏修复。不要自行对齐日期或把昨日跟踪的 Triton post4 当作 rc2 默认依赖。
+
+### 将修复转化为 RSI 回归任务
+
+| 官方修复 | 适用边界 | 建议验证（工程推断） |
+|---|---|---|
+| [#28061](https://github.com/vllm-project/vllm-ascend/pull/28061) MegaMoE 恢复必要 DP 同步 | 受影响的 A2/A3 配置 | 空输出率、逐 token 正确性、Decode TPOT |
+| [#27618](https://github.com/vllm-project/vllm-ascend/pull/27618) / [#28490](https://github.com/vllm-project/vllm-ascend/pull/28490) EPLB 连接及迁移等待修复 | 受影响的 950 配置 | 连续负载下专家迁移进度、通信等待、P99 TPOT |
+| [#28575](https://github.com/vllm-project/vllm-ascend/pull/28575) DeepSeek-V4.1-Flash NZ 转换保留 grouped wo_a 存储 | weight_nz_mode=2 | 冷启动首请求、HTTP 500、数值对照 |
+| [#27824](https://github.com/vllm-project/vllm-ascend/pull/27824) FlashMLA 移除固定 32 核假设 | 36 核 950DT | Prefill 正确性、实际核数、TTFT |
+| [#28269](https://github.com/vllm-project/vllm-ascend/pull/28269) Qwen4 MRoPE buffer 复用 | 变长 Prefill | 长稳显存曲线、OOM、不同长度交替请求 |
+| [#27773](https://github.com/vllm-project/vllm-ascend/pull/27773) FlashComm1 与 PP 中间张量尺寸修复 | GLM-5.3 等相关 decoder | PP stage 交接、张量 shape、端到端正确性 |
+
+1. **冻结环境：** 分别锁定 A2/A3 与 950DT 的镜像 digest、模型、并行参数、负载及算子包。
+2. **建立对照：** rc1 与 rc2 完整栈 A/B 先验证整体回归，再在兼容前提下逐项消融；不可把整体收益归因于单个 PR。
+3. **设置门禁：** 正确性、首请求、持续并发、显存长稳和专家迁移均通过后，再比较吞吐、TTFT、TPOT。
+4. **保留证据：** 记录原始请求轨迹、错误日志、Profile 与实际芯片型号；经典 910 不从 A2/A3 支持推断。
+
+来源：[vLLM-Ascend v0.35.0rc2 官方发布](https://github.com/vllm-project/vllm-ascend/releases/tag/v0.35.0rc2)。CANN Ops/CATLASS 上游与 InferRSI Releases 本轮访问失败；未完成全部主线 diff、许可证及设备复测，不据此认定其他项目没有变化。AscendRSI 发行材料和 KernelRank 论文继续观察，未完成源码及许可核验，不晋升为已验证开源实现。
